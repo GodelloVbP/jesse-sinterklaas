@@ -421,6 +421,8 @@ const SFX = {
   hiss() { noise(0.5, 0.12, 2500, 'highpass'); },
   collect() { tone(660, 0.08, 'square', 0.08); tone(990, 0.08, 'square', 0.08, null, 0.07); tone(1320, 0.2, 'square', 0.08, null, 0.14); },
   nope() { tone(160, 0.08, 'square', 0.06); },
+  key() { noise(0.018, rnd(0.07, 0.11), 3800, 'highpass'); tone(rnd(150, 200), 0.02, 'square', 0.022); },
+  bell() { tone(2093, 0.6, 'sine', 0.06); tone(4186, 0.3, 'sine', 0.02); },
   rooster() {
     if (!AC) return;
     const t0 = AC.currentTime + 0.02, f = AC.createBiquadFilter(), out = AC.createGain();
@@ -438,11 +440,28 @@ const SFX = {
   },
   heart(v) { tone(62, 0.22, 'sine', 0.45 * v, 36); tone(56, 0.18, 'sine', 0.3 * v, 34, 0.17); },
 };
+// Low drone under the poem screens, one mood per horror reference. Returns a stop function.
+let AMBB = null;
+function ambience(kind) {
+  if (!AC) return () => {};
+  if (!AMBB) { AMBB = AC.createBuffer(1, AC.sampleRate * 4, AC.sampleRate); const a = AMBB.getChannelData(0); let b = 0; for (let i = 0; i < a.length; i++) { b = b * 0.97 + (Math.random() * 2 - 1) * 0.03; a[i] = b * 3; } }
+  const P = { 1: { cut: 520, vol: 0.5, notes: [73.4, 77.8], wave: 'triangle' }, 2: { cut: 700, vol: 0.18, notes: [], wave: 'sine' },
+              3: { cut: 1600, vol: 0.3, notes: [98, 103.8], wave: 'triangle' }, 4: { cut: 420, vol: 0.55, notes: [61.7, 65.4], wave: 'triangle' } }[kind];
+  const t = AC.currentTime, out = AC.createGain(); out.gain.setValueAtTime(0, t); out.gain.linearRampToValueAtTime(1, t + 1.5); out.connect(AC.destination);
+  const s = AC.createBufferSource(); s.buffer = AMBB; s.loop = true;
+  const f = AC.createBiquadFilter(); f.type = 'lowpass'; f.frequency.value = P.cut;
+  const lfo = AC.createOscillator(), lg = AC.createGain(); lfo.frequency.value = 0.13; lg.gain.value = P.cut * 0.4; lfo.connect(lg).connect(f.frequency);
+  const ng = AC.createGain(); ng.gain.value = P.vol; s.connect(f).connect(ng).connect(out);
+  const src = [s, lfo];
+  for (const fr of P.notes) { const o = AC.createOscillator(), og = AC.createGain(); o.type = P.wave; o.frequency.value = fr; og.gain.value = 0.025; o.connect(og).connect(out); src.push(o); }
+  src.forEach(o => o.start(t));
+  return () => { const t2 = AC.currentTime; out.gain.cancelScheduledValues(t2); out.gain.setValueAtTime(out.gain.value, t2); out.gain.linearRampToValueAtTime(0, t2 + 0.6); src.forEach(o => o.stop(t2 + 0.7)); };
+}
 function buzz(p) { try { if (navigator.vibrate) navigator.vibrate(p); } catch (e) {} }
 
 // Muziek 1-3 loopt via Web Audio (naadloos, ook op iPhone). Muziek 4 via <audio>,
 // omdat die moet versnellen zonder hoger te klinken (preservesPitch bestaat alleen daar).
-const MUSIC = { el: null, src: null, n: 0 };
+const MUSIC = { el: null, src: null, g: null, n: 0 };
 const MBUF = {};
 function loadMusic(n) {
   if (!MBUF[n]) MBUF[n] = fetch('music' + n + '.mp3').then(r => { if (!r.ok) throw new Error('404'); return r.arrayBuffer(); })
@@ -459,16 +478,22 @@ function startMusic(n) {
   }
   loadMusic(n).then(buf => {
     if (!buf || MUSIC.n !== n || MUSIC.src) return;
-    const s = AC.createBufferSource(), g = AC.createGain();
-    s.buffer = buf; s.loop = true; g.gain.value = 0.8;
+    const s = AC.createBufferSource(), g = AC.createGain(), t = AC.currentTime;
+    s.buffer = buf; s.loop = true; g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(0.8, t + 0.6);
     s.connect(g).connect(AC.destination); s.start();
-    MUSIC.src = s;
+    MUSIC.src = s; MUSIC.g = g;
   });
 }
 function stopMusic() {
   MUSIC.n = 0;
-  if (MUSIC.src) { try { MUSIC.src.stop(); } catch (e) {} MUSIC.src.disconnect(); MUSIC.src = null; }
-  if (MUSIC.el) { MUSIC.el.pause(); MUSIC.el.removeAttribute('src'); MUSIC.el.load(); MUSIC.el = null; }
+  if (MUSIC.src) {
+    const s = MUSIC.src, g = MUSIC.g; MUSIC.src = null; MUSIC.g = null;
+    try { const t = AC.currentTime; g.gain.cancelScheduledValues(t); g.gain.setValueAtTime(g.gain.value, t); g.gain.linearRampToValueAtTime(0, t + 0.4); s.stop(t + 0.45); } catch (e) { try { s.stop(); } catch (e2) {} }
+  }
+  if (MUSIC.el) {
+    const el = MUSIC.el; MUSIC.el = null; let v = el.volume;
+    const iv = setInterval(() => { v -= 0.1; if (v <= 0) { clearInterval(iv); el.pause(); el.removeAttribute('src'); el.load(); } else el.volume = v; }, 35);
+  }
 }
 function musicRate(r) { if (MUSIC.el && Math.abs(MUSIC.el.playbackRate - r) > 0.01) MUSIC.el.playbackRate = r; }
 document.addEventListener('visibilitychange', () => {
@@ -487,13 +512,15 @@ function persist() { try { localStorage.setItem(KEY, JSON.stringify(save)); } ca
   if (q.has('stage')) { const n = clamp(parseInt(q.get('stage'), 10) || 1, 1, 5); save = { stage: n, digits: CONFIG.code.slice(0, Math.min(3, n - 1)) }; persist(); }
 })();
 
-let scene = null;
+let scene = null, fadeIn = 0;
 function go(s) {
   if (scene && scene.exit) scene.exit();
   if (s.hi) setRes(216, 384); else setRes(144, 256);
-  scene = s; s.t = 0; if (s.enter) s.enter();
+  scene = s; s.t = 0; fadeIn = 0.3; if (s.enter) s.enter();
 }
-function resume() { if (save.stage >= 5) go(finale()); else go(introScene(Math.max(1, save.stage))); }
+// Level 4 has no rules screen: poem 4 already tells Jesse what to do.
+function startLevel(n) { return n === 4 ? stage4() : introScene(n); }
+function resume() { if (save.stage >= 5) go(finale()); else go(startLevel(Math.max(1, save.stage))); }
 function complete(n) {
   if (n <= 3) save.digits = CONFIG.code.slice(0, n);
   save.stage = n + 1; persist();
@@ -511,7 +538,47 @@ function drawCode(cx, y) {
     text(d || '?', x + 8, y + 5, d ? '#ffe08a' : '#4a4058', 2, 'c');
   }
 }
-function tapPrompt(y, s = 'TAP TO CONTINUE', sc = 1) { if (blink()) text(s, W / 2, y, '#ffffff', sc, 'c', '#000'); }
+function tapPrompt(y, s = 'TAP TO CONTINUE', sc = 1) { ctx.globalAlpha = 0.5 + 0.5 * Math.sin(T * 5); text(s, W / 2, y, '#ffffff', sc, 'c', '#000'); ctx.globalAlpha = 1; }
+
+/* ---------- typewriter: letters appear one at a time with a key click ----------
+   items: [{ s, x, y, c, al: 'l'|'c'|'r', sc, sh, pause }]. Lines are laid out at full width
+   up front, so centred text does not shift while it types. */
+function typer(items, opt = {}) {
+  items = items.map(it => ({ c: '#ffffff', al: 'l', sc: 1, pause: 0.14, ...it, s: String(it.s).toUpperCase() }));
+  const cps = opt.cps || 30, total = items.reduce((a, it) => a + it.s.length, 0);
+  let n = 0, acc = -(opt.delay || 0), age = 9;
+  const loc = k => { for (let i = 0; i < items.length; i++) { if (k < items[i].s.length) return [i, k]; k -= items[i].s.length; } return [0, 0]; };
+  return {
+    get done() { return n >= total; },
+    skip() { if (n < total) { n = total; if (!opt.silent) SFX.bell(); } },
+    update(dt) {
+      age += dt;
+      if (n >= total) return;
+      acc += dt;
+      while (acc > 0 && n < total) {
+        const [i, ci] = loc(n), it = items[i], ch = it.s[ci];
+        n++; age = 0;
+        let wait = 1 / cps;
+        if (ch === ',') wait += 0.1; else if ('.!?'.includes(ch)) wait += 0.15;
+        if (ci === it.s.length - 1) wait += it.pause;
+        acc -= wait;
+        if (!opt.silent) { if (ch !== ' ') SFX.key(); if (n === total) SFX.bell(); }
+      }
+    },
+    draw() {
+      let m = n;
+      for (let i = 0; i < items.length && m > 0; i++) {
+        const it = items[i], k = Math.min(m, it.s.length), sc = it.sc; m -= k;
+        const w = it.s.length * 4 * sc - sc, x0 = it.al === 'c' ? Math.round(it.x - w / 2) : it.al === 'r' ? Math.round(it.x - w) : Math.round(it.x);
+        const last = m === 0, fresh = last && age < 0.08, body = fresh ? it.s.slice(0, k - 1) : it.s.slice(0, k);
+        if (it.sh) glyphs(body, x0, it.y + sc, it.sh, sc);
+        glyphs(body, x0, it.y, it.c, sc);
+        if (fresh) glyphs(it.s[k - 1], x0 + (k - 1) * 4 * sc, it.y - sc, '#ffffff', sc); // newest letter pops up in white
+        if (last && (n < total || (opt.cursor !== false && blink(2.5)))) { ctx.globalAlpha = 0.6; R(x0 + k * 4 * sc, it.y + 4 * sc, 3 * sc, sc, it.c); ctx.globalAlpha = 1; }
+      }
+    },
+  };
+}
 
 /* ---------- huisjes (titelscherm) ---------- */
 function genHouses(minH, maxH, seed, tileW = 230) {
@@ -550,8 +617,9 @@ function titleScene() {
       text('SINTERKLAAS', 72, 16, '#f0c040', 2, 'c', '#5a2a00');
       text('SURPRISE', 72, 34, '#ffffff', 2, 'c', '#202050');
       text('FOR ' + CONFIG.name, 72, 52, '#ffb8d0', 2, 'c', '#402050');
-      ellipse(72, 112, 30, 30, 'rgba(240,192,64,.12)');
-      blit(SPR.sint, 52, 86, 2);
+      const fl = Math.round(Math.sin(T * 1.8) * 2);
+      ellipse(72, 112 + fl, 30 + Math.sin(T * 3), 30 + Math.sin(T * 3), 'rgba(240,192,64,.12)');
+      blit(SPR.sint, 52, 86 + fl, 2);
       for (const f of flakes) R(f.x, f.y, 1, 1, '#ffffff');
       tapPrompt(204, save.stage > 0 ? 'TAP TO CONTINUE' : 'TAP TO START');
       if (save.stage > 0) text(confirm > 0 ? 'SURE? TAP AGAIN' : 'START OVER', 72, 244, confirm > 0 ? '#ff7070' : '#8a86b0', 1, 'c');
@@ -666,11 +734,11 @@ function wrapLine(l, max = 34) {
 }
 function poemLayout(lines, lh = 8, gap = 5) {
   const out = []; let y = 0;
-  lines.forEach((l, i) => { if (l === '') { y += gap; return; } for (const w of wrapLine(l)) { out.push({ s: w, y, first: i === 0 }); y += lh; } });
+  lines.forEach((l, i) => { if (l === '') { y += gap; if (out.length) out[out.length - 1].gap = true; return; } for (const w of wrapLine(l)) { out.push({ s: w, y, first: i === 0 }); y += lh; } });
   return out;
 }
-function drawPoem(lay, y0, n) {
-  for (let i = 0; i < Math.min(n, lay.length); i++) { const L = lay[i]; text(L.s, 72, y0 + L.y, L.first ? '#ffe08a' : '#e0dcf0', 1, 'c'); }
+function poemTyper(lay, y0, opt) {
+  return typer(lay.map(L => ({ s: L.s, x: 72, y: y0 + L.y, c: L.first ? '#ffe08a' : '#e0dcf0', al: 'c', pause: L.gap ? 0.35 : 0.12 })), opt);
 }
 const INTERLUDES = {
   1: { title: 'THE DARK DESCENT', art: artAmnesia, off: 22 },
@@ -678,19 +746,25 @@ const INTERLUDES = {
   4: { title: 'THE TRIAL', art: artDbd, off: 20 },
 };
 function interludeScene(k) {
-  const info = INTERLUDES[k], lay = poemLayout(POEMS[k]); let shown = 0;
-  const AY = 20, AH = 84;
+  const info = INTERLUDES[k], lay = poemLayout(POEMS[k]);
+  const ty = poemTyper(lay, 112 + Math.max(0, Math.floor((120 - lay[lay.length - 1].y - 8) / 3)), { delay: 1.1 });
+  const AY = 20, AH = 84; let amb = null;
   return {
-    update(dt) { if (scene.t > 0.6) shown = Math.min(lay.length, shown + dt * 2.6); },
+    enter() { amb = ambience(k); },
+    exit() { if (amb) amb(); },
+    update(dt) { ty.update(dt); },
     draw() {
       R(0, 0, 144, 256, '#07060b');
-      text(info.title, 72, 4, '#e8e0f8', 2, 'c', '#3a2a50');
-      ctx.save(); ctx.beginPath(); ctx.rect(8, AY, 128, AH); ctx.clip(); info.art(8, AY - info.off); if (info.hud) info.hud(8, AY, 128, AH); ctx.restore();
+      const tk = clamp(scene.t / 0.6, 0, 1);
+      ctx.globalAlpha = tk; text(info.title, 72, 4 + Math.round((1 - tk) * -6), '#e8e0f8', 2, 'c', '#3a2a50'); ctx.globalAlpha = 1;
+      ctx.save(); ctx.beginPath(); ctx.rect(8, AY, 128, AH); ctx.clip(); info.art(8, AY - info.off); if (info.hud) info.hud(8, AY, 128, AH);
+      const ak = clamp((scene.t - 0.2) / 0.9, 0, 1); if (ak < 1) { ctx.globalAlpha = 1 - ak; R(8, AY, 128, AH, '#07060b'); ctx.globalAlpha = 1; }
+      ctx.restore();
       panel(7, AY - 1, 130, AH + 2, 'rgba(0,0,0,0)', '#4a4058');
-      drawPoem(lay, 112 + Math.max(0, Math.floor((120 - lay[lay.length - 1].y - 8) / 3)), Math.floor(shown));
-      if (shown >= lay.length) tapPrompt(244);
+      ty.draw();
+      if (ty.done) tapPrompt(244);
     },
-    down() { if (shown < lay.length) { shown = lay.length; return; } SFX.blip(); go(introScene(k)); },
+    down() { if (!ty.done) { ty.skip(); return; } SFX.blip(); go(startLevel(k)); },
   };
 }
 
@@ -704,12 +778,12 @@ const INTROS = [
     icon() { drawRunner(72, 124, T * 8, 2, CONFIG.code[1], false); }, make: () => stage2() },
   { title: 'THE LAST SHOW', lines: ['THE THEATRE IS DARK.', 'DRAG = MOVE THE SPOTLIGHT.', 'SEE SOMETHING FROM THE LIST?', 'TAP IT TO GRAB IT.', 'CAREFUL: SOMETHING CREEPS CLOSER', 'WHEN THE LIGHT IS NOT ON IT.'],
     icon() { blit(SPR.skull, 54, 66, 4); }, make: () => stage3() },
-  { title: 'OPA!', lines: ['ALL DIGITS FOUND!', 'ONE LAST THING:', 'NIKOS IS THROWING PLATES.', 'SMASH THEM!'],
-    icon() { blit(SPR.nikos, 46, 62, 2); }, make: () => stage4() },
 ];
 function introScene(n) {
   const info = INTROS[n - 1];
+  const ty = typer(info.lines.map((l, i) => ({ s: l, x: 72, y: 138 + i * 9, c: '#d8d4e8', al: 'c', pause: 0.1 })), { cps: 40, delay: 0.4, cursor: false });
   return {
+    update(dt) { ty.update(dt); },
     draw() {
       R(0, 0, 144, 256, '#0c0a14');
       for (let y = 0; y < 256; y += 4) R(0, y, 144, 1, '#100e1a');
@@ -717,12 +791,12 @@ function introScene(n) {
       const sc = info.title.length * 8 <= 136 ? 2 : 1;
       text(info.title, 72, 32, '#ffffff', sc, 'c', '#303050');
       info.icon();
-      info.lines.forEach((l, i) => text(l, 72, 138 + i * 9, '#d8d4e8', 1, 'c'));
+      ty.draw();
       text('CODE', 72, 196, '#8a86b0', 1, 'c');
       drawCode(72, 204);
-      tapPrompt(242, 'TAP TO START');
+      if (ty.done) tapPrompt(242, 'TAP TO START');
     },
-    down() { SFX.blip(); go(info.make()); },
+    down() { if (!ty.done) { ty.skip(); return; } SFX.blip(); go(info.make()); },
   };
 }
 
@@ -812,7 +886,7 @@ function stage1() {
   const TOTAL = 8, MAXA = 6, { CX, CY, F, EH } = S1;
   const ZS = zombieFrames(), bg = streetBG(), vg = vignette(), gun = gunSprite();
   const S = { zs: [], spawned: 0, killed: 0, hp: 3, ammo: MAXA, rel: 0, flash: 0, red: 0, muzzle: 0, recoil: 0, parts: [],
-    phase: 'play', pt: 0, spawnT: 1.2, sy: null, swiped: false, hint: 0, ax: 108, ay: 200, tx: 108, ty: 200, trace: 0, lampT: [0, 0], lamp: [1, 1] };
+    phase: 'play', pt: 0, time: 0, heads: 0, spawnT: 1.2, sy: null, swiped: false, hint: 0, ax: 108, ay: 200, tx: 108, ty: 200, trace: 0, lampT: [0, 0], lamp: [1, 1] };
   const LAMPS = [pj(-3.7 + 0.9, -3.8, 8), pj(3.7 - 0.9, -3.8, 18)];
   const geo = z => { const h = 1.8 * F / z.Z; return { h, w: h / 2, sx: CX + z.X / z.Z * F + Math.sin(T * 1.6 + z.ph) * h * 0.02, fy: CY + EH / z.Z * F }; };
   const gunPose = () => { const gx = 108 + (S.ax - 108) * 0.38 + Math.sin(T * 1.7) * 1.5, gy = 384 + 14 + S.recoil * 10 + (S.rel > 0 ? Math.sin(S.rel / 0.8 * Math.PI) * 60 : 0) + Math.sin(T * 2.3) * 1.2;
@@ -825,7 +899,7 @@ function stage1() {
     if (S.rel > 0) return;
     if (S.ammo <= 0) { SFX.empty(); S.hint = 1.5; return; }
     S.ax = lerp(S.ax, x, 0.7); S.ay = lerp(S.ay, y, 0.7);
-    S.ammo--; SFX.shot(); buzz(12); S.flash = 0.06; S.recoil = 1; S.muzzle = 0.07; S.trace = 0.05;
+    S.ammo--; SFX.shot(); buzz(12); shake = Math.max(shake, 1.2); S.flash = 0.06; S.recoil = 1; S.muzzle = 0.07; S.trace = 0.05;
     const p = gunPose(); S.parts.push({ shell: 1, x: p.gx + Math.sin(p.a) * 70 + 6, y: p.gy - Math.cos(p.a) * 70, vx: rnd(40, 70), vy: rnd(-90, -60), t: 0.7 });
     if (S.ammo === 0) S.hint = 3;
     const order = S.zs.filter(z => z.dying <= 0).sort((a, b) => a.Z - b.Z);
@@ -835,7 +909,7 @@ function stage1() {
         const head = y < Tp + g.h * 14 / 48;
         if (head) z.hp = 0; else { z.hp--; z.stun = 0.5; z.Z = Math.min(5.6, z.Z + 0.5); }
         blood(x, y, head ? 18 : 8); SFX.hit();
-        if (z.hp <= 0) { z.dying = 0.7; S.killed++; if (head) S.parts.push({ txt: 'HEADSHOT!', x, y: y - 8, vx: 0, vy: -24, t: 0.9 }); }
+        if (z.hp <= 0) { z.dying = 0.7; S.killed++; if (head) { S.heads++; S.parts.push({ txt: 'HEADSHOT!', x, y: y - 8, vx: 0, vy: -24, t: 0.9 }); } }
         else z.fl = 0.1;
         return;
       }
@@ -853,6 +927,7 @@ function stage1() {
       S.parts = S.parts.filter(p => p.t > 0);
       if (S.rel > 0) { S.rel -= dt; if (S.rel <= 0) { S.rel = 0; S.ammo = MAXA; SFX.tick(); } }
       if (S.phase === 'play') {
+        S.time += dt;
         const alive = S.zs.filter(z => z.dying <= 0).length;
         S.spawnT -= dt;
         if (S.spawnT <= 0 && S.spawned < TOTAL && alive < 3) { spawn(); S.spawnT = rnd(0.8, 1.4); }
@@ -870,7 +945,7 @@ function stage1() {
         }
         S.zs = S.zs.filter(z => !(z.dying < 0));
         if (S.killed >= TOTAL && S.zs.length === 0) { S.phase = 'clear'; S.pt = 0; }
-      } else if (S.phase === 'clear') { if (S.pt > 1.4) go(roomScene()); }
+      } else if (S.phase === 'clear') { if (S.pt > 1.3) go(clearScene1({ killed: S.killed, total: TOTAL, heads: S.heads, hp: S.hp, time: S.time })); }
     },
     draw() {
       ctx.drawImage(bg, 0, 0);
@@ -930,13 +1005,59 @@ function stage1() {
     up() { S.sy = null; },
   };
 }
+// Level 1 cleared: dawn breaks over the street, Jesse gets a medal, stats type out.
+function clearScene1(st) {
+  const S = { pt: 0, conf: [] }, bg = streetBG();
+  const L = (y, a, b) => [{ s: a, x: 20, y, c: '#e8e0d0', pause: 0.05 }, { s: b, x: 124, y, c: '#ffe08a', al: 'r', pause: 0.22 }];
+  const ty = typer([
+    ...L(181, 'ZOMBIES', st.killed + '/' + st.total), ...L(191, 'HEADSHOTS', st.heads), ...L(201, 'HEARTS LEFT', st.hp + '/3'), ...L(211, 'TIME', fmtTime(st.time)),
+    { s: 'THE CITY IS SAFE... FOR NOW.', x: 72, y: 225, c: '#ffb0b0', al: 'c' },
+  ], { cps: 28, delay: 1.3, cursor: false });
+  const burst = (n, x, y) => { for (let i = 0; i < n; i++) S.conf.push({ x, y, vx: rnd(-70, 70), vy: rnd(-120, -30), c: pick(CONF), t: rnd(1.5, 3), p: rnd(0, 6) }); };
+  const back = k => { const c1 = 1.70158; return 1 + (c1 + 1) * (k - 1) ** 3 + c1 * (k - 1) ** 2; };
+  return { S,
+    enter() { SFX.fanfare(); },
+    update(dt) {
+      S.pt += dt; ty.update(dt);
+      if (S.pt > 0.55 && !S.b) { S.b = 1; burst(50, 72, 98); }
+      for (const c of S.conf) { c.vy += 90 * dt; c.vx *= Math.exp(-1.5 * dt); c.vy = Math.min(c.vy, 45); c.x += c.vx * dt; c.y += c.vy * dt; c.t -= dt; c.p += dt * 8; }
+      S.conf = S.conf.filter(c => c.t > 0);
+    },
+    draw() {
+      // street cropped below the moon; a dawn sky fills the top
+      R(0, 0, 144, 70, '#0c0b22'); ctx.drawImage(bg, 0, 96, 216, 288, 0, 64, 144, 192);
+      ctx.globalAlpha = 0.55; R(0, 0, 144, 256, '#06040c'); ctx.globalAlpha = 1;
+      const dawn = clamp(S.pt / 3, 0, 1), gr = ctx.createLinearGradient(0, 0, 0, 104);
+      gr.addColorStop(0, 'rgba(60,30,90,' + (0.4 * dawn) + ')'); gr.addColorStop(1, 'rgba(240,130,90,' + (0.55 * dawn) + ')'); ctx.fillStyle = gr; ctx.fillRect(0, 0, 144, 104);
+      const mk = clamp((S.pt - 0.2) / 0.6, 0, 1), me = 1 - (1 - mk) ** 3, my = Math.round((1 - me) * 30), cy = 98 + my;
+      ctx.globalAlpha = 0.13 * me;
+      for (let i = 0; i < 10; i++) { const a = i / 10 * Math.PI * 2 + T * 0.4; poly([[72, cy], [72 + Math.cos(a) * 130, cy + Math.sin(a) * 130], [72 + Math.cos(a + 0.2) * 130, cy + Math.sin(a + 0.2) * 130]], '#ffe08a'); }
+      ctx.globalAlpha = me;
+      ellipse(72, cy, 39, 39, '#3a2448'); ellipse(72, cy + 6, 34, 30, '#4a2c52');
+      const jb = mk >= 1 ? -Math.round(Math.abs(Math.sin(T * 5)) * 2) : 0;
+      ctx.save(); ctx.beginPath(); ctx.arc(72, cy, 37.5, 0, Math.PI * 2); ctx.clip(); blit(SPR.jesse, 33, cy - 36 + jb, 3); ctx.restore();
+      ring(72, cy, 38, '#f0c040'); ring(72, cy, 39, '#c8902a'); ring(72, cy, 40, '#5a3a10');
+      ctx.globalAlpha = 1;
+      if (mk >= 1) for (let i = 0; i < 5; i++) { const a = T * 1.6 + i * 1.26, x = 72 + Math.cos(a) * 50, y = cy + Math.sin(a) * 46; R(x, y - 1, 1, 3, '#fff8d0'); R(x - 1, y, 3, 1, '#fff8d0'); }
+      text('CONGRATULATIONS', 72, Math.round(lerp(-20, 8, back(clamp(S.pt / 0.5, 0, 1)))), '#ffe08a', 2, 'c', '#5a2a00');
+      text(CONFIG.name + '!', 72, Math.round(lerp(-20, 26, back(clamp((S.pt - 0.2) / 0.5, 0, 1)))), '#ffffff', 2, 'c', '#5a2a00');
+      if (S.pt > 1.1) { panel(10, 174, 124, 62); ty.draw(); }
+      for (const c of S.conf) { const f = Math.sin(c.p) > 0; R(c.x, c.y, f ? 2 : 1, f ? 1 : 2, c.c); }
+      if (ty.done) tapPrompt(244);
+    },
+    down() { if (!ty.done) { ty.skip(); return; } SFX.blip(); go(roomScene()); },
+  };
+}
 const ROOM_LABEL = 'FIRST DIGIT';
 function roomScene() {
   const S = { typed: 0, typeT: 0, pt: 0, doneT: 0 };
-  const full = ROOM_LABEL.length, lay = poemLayout(POEMS[2]);
+  const full = ROOM_LABEL.length, ty = poemTyper(poemLayout(POEMS[2]), 160, {}); let amb = null;
   return { S,
+    enter() { amb = ambience(2); },
+    exit() { if (amb) amb(); },
     update(dt) {
       S.pt += dt;
+      if (S.typed > full && S.pt > S.doneT) ty.update(dt);
       if (S.pt > 0.8 && S.typed <= full) { S.typeT -= dt; if (S.typeT <= 0) { S.typed++; S.typeT = S.typed === full ? 0.6 : 0.09; if (S.typed > full) { SFX.clack(); SFX.ding(); buzz(60); S.doneT = S.pt + 0.6; } else SFX.clack(); } }
     },
     draw() {
@@ -956,14 +1077,10 @@ function roomScene() {
       for (let r = 0; r < 3; r++) for (let i = 0; i < 9; i++) R(42 + i * 7 - r, 153 + r * 6, 4, 3, '#d8d0c0');
       ctx.restore();
       text('THE SAFE ROOM', 72, 4, '#d8c8a0', 2, 'c', '#000');
-      if (S.typed > full) {
-        const n = Math.floor((S.pt - S.doneT) * 2.6);
-        drawPoem(lay, 160, n);
-        if (n >= lay.length) tapPrompt(244);
-      }
+      if (S.typed > full) { ty.draw(); if (ty.done) tapPrompt(244); }
     },
     down() {
-      if (S.typed > full) { if ((S.pt - S.doneT) * 2.6 < lay.length) S.doneT = S.pt - 99; else { SFX.blip(); complete(1); } }
+      if (S.typed > full) { if (!ty.done) ty.skip(); else { SFX.blip(); complete(1); } }
       else { S.typed = full; S.typeT = 0; }
     },
   };
@@ -1215,8 +1332,9 @@ function jesseFull() { // front view, arms up, bib with the second digit
 }
 function bibScene(time) {
   const S = { pt: 0 }, roofs = genHouses(40, 74, 11, 160);
+  const ty = typer([{ s: 'TIME ' + fmtTime(time) + '  -  BIB ' + CONFIG.code[1], x: 72, y: 224, c: '#ffe08a', al: 'c', pause: 0.3 }, { s: 'SECOND DIGIT FOUND!', x: 72, y: 234, c: '#ffffff', al: 'c' }], { delay: 0.6, cursor: false });
   return { S,
-    update(dt) { S.pt += dt; },
+    update(dt) { S.pt += dt; ty.update(dt); },
     enter() { SFX.ding(); },
     draw() {
       bands(['#5e3a78', '#844476', '#a8506e', '#cc6466', '#e8805c', '#f6a258', '#ffc468'], 0, 200, 144);
@@ -1230,11 +1348,10 @@ function bibScene(time) {
       blit(jesseFull(), 12, 22 + jb, 3);
       for (let i = 0; i < 6; i++) { const a = T * 1.5 + i * 1.05, x = 72 + Math.cos(a) * 58, y = 120 + Math.sin(a) * 70; R(x, y - 1, 1, 3, '#fff8d0'); R(x - 1, y, 3, 1, '#fff8d0'); }
       panel(6, 220, 132, 34);
-      text('TIME ' + fmtTime(time) + '  -  BIB ' + CONFIG.code[1], 72, 224, '#ffe08a', 1, 'c');
-      text('SECOND DIGIT FOUND!', 72, 234, '#ffffff', 1, 'c');
-      if (S.pt > 1) tapPrompt(244);
+      ty.draw();
+      if (ty.done) tapPrompt(245);
     },
-    down() { if (S.pt > 1) { SFX.blip(); complete(2); } },
+    down() { if (!ty.done) { ty.skip(); return; } SFX.blip(); complete(2); },
   };
 }
 
@@ -1458,9 +1575,10 @@ function stage3() {
 }
 function ticketScene() {
   const S = { pt: 0 }, bg = theatreBG();
+  const ty = typer([{ s: 'THIRD DIGIT FOUND!', x: 72, y: 168, c: '#ffe08a', al: 'c', sh: '#000', pause: 0.3 }, { s: 'APPLAUSE!', x: 72, y: 180, c: '#ffffff', al: 'c', sh: '#000' }], { delay: 0.8, cursor: false });
   return { S,
     enter() { SFX.fanfare(); },
-    update(dt) { S.pt += dt; },
+    update(dt) { S.pt += dt; ty.update(dt); },
     draw() {
       ctx.drawImage(bg, 0, 0, 216, 384, 0, 0, 144, 256);
       ctx.globalAlpha = 0.6; R(0, 0, 144, 256, '#000'); ctx.globalAlpha = 1;
@@ -1474,11 +1592,10 @@ function ticketScene() {
       R(52, y + 27, 72, 1, '#c8b080');
       text('SEAT', 88, y + 33, '#3a2410', 1, 'c');
       text(CONFIG.code[2], 88, y + 44, '#c02030', 7, 'c');
-      text('THIRD DIGIT FOUND!', 72, 168, '#ffe08a', 1, 'c', '#000');
-      text('APPLAUSE!', 72, 180, '#ffffff', 1, 'c', '#000');
-      if (S.pt > 1) tapPrompt(238);
+      ty.draw();
+      if (ty.done) tapPrompt(238);
     },
-    down() { if (S.pt > 1) { SFX.blip(); complete(3); } },
+    down() { if (!ty.done) { ty.skip(); return; } SFX.blip(); complete(3); },
   };
 }
 
@@ -1532,13 +1649,13 @@ function drawRooster(x, y, crow, bob) {
 }
 function stage4() {
   const NEED = 12;
-  const S = { plates: [], shards: [], count: 0, spawnT: 0.6, phase: 'play', pt: 0, bubble: 'OPA!', bt: 1.2, crowT: 1.8, crow: 0 };
+  const S = { plates: [], shards: [], rings: [], count: 0, spawnT: 0.6, phase: 'play', pt: 0, bubble: 'OPA!', bt: 1.2, crowT: 1.8, crow: 0 };
   const SHOUTS = ['OPA!', 'BRAVO!', 'OPA OPA!', 'NAI!', 'WOW!', 'SMASH!', 'JESSE!!'];
   function spawn() { S.plates.push({ x: rnd(30, 114), y: 264, vx: rnd(-22, 22), vy: -rnd(240, 280), r: rnd(0, 6), vr: rnd(-7, 7) }); SFX.whoosh(); }
   function smash(p) {
     S.plates.splice(S.plates.indexOf(p), 1); S.count++;
     for (let i = 0; i < 16; i++) S.shards.push({ x: p.x, y: p.y, vx: rnd(-70, 70), vy: rnd(-90, 20), t: rnd(0.5, 1), c: i % 3 ? '#ffffff' : '#2a5fb0', s: Math.random() < 0.5 ? 2 : 1 });
-    SFX.smash(); buzz(25); S.bubble = pick(SHOUTS); S.bt = 0.8;
+    SFX.smash(); buzz(25); shake = Math.max(shake, 2.5); S.rings.push({ x: p.x, y: p.y, t: 0 }); S.bubble = pick(SHOUTS); S.bt = 0.8;
     musicRate(1 + Math.min(NEED, S.count) / NEED * 0.45);
     if (S.count >= NEED) { S.phase = 'done'; S.pt = 0; S.bubble = 'BRAVO JESSE!'; S.bt = 99; SFX.fanfare(); }
   }
@@ -1553,6 +1670,7 @@ function stage4() {
       S.plates = S.plates.filter(p => !(p.y > 270 && p.vy > 0));
       for (const s of S.shards) { s.vy += 260 * dt; s.x += s.vx * dt; s.y += s.vy * dt; s.t -= dt; }
       S.shards = S.shards.filter(s => s.t > 0);
+      for (const r of S.rings) r.t += dt; S.rings = S.rings.filter(r => r.t < 0.22);
     },
     draw() {
       ctx.drawImage(plateBG(), 0, 0);
@@ -1563,6 +1681,7 @@ function stage4() {
       if (S.crow > 0) { panel(64, 86, 76, 11, '#ffffff', '#16121c'); R(97, 84, 3, 2, '#ffffff'); text('COCK-A-DOODLE-DOO!', 102, 89, '#c02030', 1, 'c'); }
       for (const p of S.plates) plateDraw(p.x, p.y, p.r);
       for (const s of S.shards) R(s.x, s.y, s.s, s.s, s.c);
+      for (const r of S.rings) { ctx.globalAlpha = 1 - r.t / 0.22; ring(r.x, r.y, 6 + r.t * 80, '#ffffff'); ctx.globalAlpha = 1; }
       const nb = S.bt > 0 ? -Math.round(Math.abs(Math.sin(T * 10)) * 2) : 0;
       blit(SPR.nikos, -2, 200 + nb, 2);
       blit(SPR.jesse, 94, 200, 2);
@@ -1572,7 +1691,7 @@ function stage4() {
         text(S.bubble, 10, 187, '#1f5fa8', 1);
       }
       text('PLATES ' + S.count + '/' + NEED, 72, 22, '#1f5fa8', 1, 'c');
-      if (S.pt < 2.5 && S.phase === 'play') text('SMASH THE PLATES!', 72, 100, '#1f5fa8', 1, 'c', '#ffffff');
+      if (S.pt < 3.5 && S.phase === 'play') { text('SMASH THE PLATES!', 72, 100, '#1f5fa8', 1, 'c', '#ffffff'); text('TAP THEM IN THE AIR', 72, 110, '#1f5fa8', 1, 'c', '#ffffff'); }
       if (S.phase === 'done') { text('OPA!', 72, 92, '#1f5fa8', 4, 'c', '#ffffff'); if (S.pt > 1.2) tapPrompt(126, 'TAP FOR THE CHEST'); }
     },
     down(x, y) {
@@ -1715,6 +1834,7 @@ function frame(now) {
   if (shake > 0) { ctx.translate(Math.round(rnd(-shake, shake)), Math.round(rnd(-shake, shake))); shake = Math.max(0, shake - dt * 20); }
   scene.draw();
   ctx.restore();
+  if (fadeIn > 0) { ctx.globalAlpha = Math.min(1, fadeIn / 0.3); R(0, 0, W, H, '#000'); ctx.globalAlpha = 1; fadeIn -= dt; }
   requestAnimationFrame(frame);
 }
 requestAnimationFrame(frame);
