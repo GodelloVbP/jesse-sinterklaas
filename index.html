@@ -381,9 +381,17 @@ function gunSprite() {
 
 /* ---------- audio: effecten (WebAudio) + muziek (mp3-bestanden) ---------- */
 let AC = null, NB = null;
+let M4 = null; // track 4 element, started once inside a tap so phones allow it to play later
 function audio() {
-  if (!AC) { try { AC = new (window.AudioContext || window.webkitAudioContext)(); [1, 2, 3].forEach(loadMusic); } catch (e) {} }
+  if (!AC) {
+    try { if (navigator.audioSession) navigator.audioSession.type = 'playback'; } catch (e) {} // iPhone: play even with the silent switch on
+    try { AC = new (window.AudioContext || window.webkitAudioContext)(); [1, 2, 3].forEach(loadMusic); } catch (e) {}
+  }
   if (AC && AC.state === 'suspended') AC.resume();
+  if (!M4) {
+    const el = M4 = new Audio('music4.mp3'); el.muted = true;
+    el.play().then(() => { if (M4 === el) { el.pause(); el.currentTime = 0; el.muted = false; } }).catch(() => { if (M4 === el) M4 = null; });
+  }
 }
 function getNB() { if (!NB) { NB = AC.createBuffer(1, AC.sampleRate, AC.sampleRate); const a = NB.getChannelData(0); for (let i = 0; i < a.length; i++) a[i] = Math.random() * 2 - 1; } return NB; }
 function tone(f, d, type = 'square', v = 0.12, f2 = null, delay = 0) {
@@ -508,7 +516,7 @@ function loadMusic(n) {
 function startMusic(n) {
   stopMusic(); MUSIC.n = n;
   if (n === 4 || !AC) {
-    const el = new Audio('music' + n + '.mp3');
+    const el = n === 4 && M4 ? M4 : new Audio('music' + n + '.mp3'); if (el === M4) { M4 = null; el.muted = false; el.currentTime = 0; el.playbackRate = 1; }
     el.loop = true; el.volume = 0.8; el.preservesPitch = true; el.mozPreservesPitch = true; el.webkitPreservesPitch = true;
     MUSIC.el = el; el.play().catch(() => {});
     return;
@@ -558,9 +566,12 @@ function go(s) {
 // Level 4 has no rules screen: poem 4 already tells Jesse what to do.
 function startLevel(n) { return n === 4 ? stage4() : introScene(n); }
 function resume() { if (save.stage >= 5) go(finale()); else go(startLevel(Math.max(1, save.stage))); }
-function complete(n) {
+function markWon(n) {
   if (n <= 3) save.digits = CONFIG.code.slice(0, n);
-  save.stage = n + 1; persist();
+  save.stage = Math.max(save.stage, n + 1); persist();
+}
+function complete(n) {
+  markWon(n);
   if (n === 1) go(introScene(2)); else if (n < 4) go(interludeScene(n + 1)); else go(finale());
 }
 
@@ -981,7 +992,7 @@ function stage1() {
           }
         }
         S.zs = S.zs.filter(z => !(z.dying < 0));
-        if (S.killed >= TOTAL && S.zs.length === 0) { S.phase = 'clear'; S.pt = 0; }
+        if (S.killed >= TOTAL && S.zs.length === 0) { S.phase = 'clear'; S.pt = 0; markWon(1); }
       } else if (S.phase === 'clear') { if (S.pt > 1.3) go(clearScene1({ killed: S.killed, total: TOTAL, heads: S.heads, hp: S.hp, time: S.time })); }
     },
     draw() {
@@ -1082,7 +1093,7 @@ function clearScene1(st) {
       for (const c of S.conf) { const f = Math.sin(c.p) > 0; R(c.x, c.y, f ? 2 : 1, f ? 1 : 2, c.c); }
       if (ty.done) tapPrompt(244);
     },
-    down() { if (!ty.done) { ty.skip(); return; } SFX.blip(); go(roomScene()); },
+    down() { if (!ty.done) { ty.skip(); return; } if (scene.t < 1.5) return; SFX.blip(); go(roomScene()); },
   };
 }
 const ROOM_LABEL = 'FIRST DIGIT';
@@ -1117,7 +1128,7 @@ function roomScene() {
       if (S.typed > full) { ty.draw(); if (ty.done) tapPrompt(244); }
     },
     down() {
-      if (S.typed > full) { if (!ty.done) ty.skip(); else { SFX.blip(); complete(1); } }
+      if (S.typed > full) { if (!ty.done) ty.skip(); else if (scene.t > 1.5) { SFX.blip(); complete(1); } }
       else { S.typed = full; S.typeT = 0; }
     },
   };
@@ -1267,7 +1278,7 @@ function stage2() {
       }
       S.v *= Math.exp(-(S.phase === 'run' ? 1.5 : 4) * dt);
       S.m += S.v * dt; S.ph += S.v * dt * 0.6;
-      if (S.phase === 'run' && S.m >= DIST) { S.phase = 'finish'; S.pt = 0; SFX.fanfare(); buzz([60, 40, 60]); }
+      if (S.phase === 'run' && S.m >= DIST) { S.phase = 'finish'; S.pt = 0; markWon(2); SFX.fanfare(); buzz([60, 40, 60]); }
       if (S.phase === 'finish' && S.pt > 2.4) go(bibScene(S.time));
     },
     draw() {
@@ -1388,7 +1399,7 @@ function bibScene(time) {
       ty.draw();
       if (ty.done) tapPrompt(245);
     },
-    down() { if (!ty.done) { ty.skip(); return; } SFX.blip(); complete(2); },
+    down() { if (!ty.done) { ty.skip(); return; } if (scene.t < 1.5) return; SFX.blip(); complete(2); },
   };
 }
 
@@ -1517,7 +1528,9 @@ function stage3() {
   const fig = () => { const m = S.m, d = m.a; return { x: lerp(m.bx, 108, d * 0.6) + Math.sin(T * 0.8 + m.ph) * 12 * (1 - d * 0.6), fy: 205 + d * 175, s: 1.3 + d * 3.4 }; };
   // It comes back fast, from the side of the stage away from where it was last seen.
   function respawn() {
-    const spots = [40, 76, 140, 176].filter(x => Math.abs(x - S.lastX) > 50);
+    const all = [40, 76, 140, 176];
+    let spots = all.filter(x => Math.abs(x - S.lastX) > 50 && Math.abs(x - S.sx) > 50);
+    if (!spots.length) spots = [all.reduce((a, b) => (Math.abs(b - S.sx) > Math.abs(a - S.sx) ? b : a))];
     Object.assign(S.m, { bx: pick(spots), a: 0, st: 'in', burn: 0, fast: true, ph: rnd(0, 6), enter: 0 });
     SFX.creak();
   }
@@ -1570,7 +1583,7 @@ function stage3() {
         S.lit = lit;
         const near = m.st === 'in' ? m.a : 0;
         S.hbT -= dt; if (S.hbT <= 0) { SFX.heart(0.4 + near * 0.6); S.hbT = lerp(1.4, 0.36, near); }
-        if (items.every(p => p.found) && S.fly.length === 0) { S.phase = 'lights'; S.pt = 0; }
+        if (items.every(p => p.found) && S.fly.length === 0) { S.phase = 'lights'; S.pt = 0; markWon(3); }
       } else if (S.phase === 'lights') { if (S.pt > 1.8) go(ticketScene()); }
     },
     draw() {
@@ -1662,7 +1675,7 @@ function ticketScene() {
       ty.draw();
       if (ty.done) tapPrompt(238);
     },
-    down() { if (!ty.done) { ty.skip(); return; } SFX.blip(); complete(3); },
+    down() { if (!ty.done) { ty.skip(); return; } if (scene.t < 1.5) return; SFX.blip(); complete(3); },
   };
 }
 
@@ -1724,7 +1737,7 @@ function stage4() {
     for (let i = 0; i < 16; i++) S.shards.push({ x: p.x, y: p.y, vx: rnd(-70, 70), vy: rnd(-90, 20), t: rnd(0.5, 1), c: i % 3 ? '#ffffff' : '#2a5fb0', s: Math.random() < 0.5 ? 2 : 1 });
     SFX.smash(); buzz(25); shake = Math.max(shake, 2.5); S.rings.push({ x: p.x, y: p.y, t: 0 }); S.bubble = pick(SHOUTS); S.bt = 0.8;
     musicRate(1 + Math.min(NEED, S.count) / NEED * 0.45);
-    if (S.count >= NEED) { S.phase = 'done'; S.pt = 0; S.bubble = 'BRAVO JESSE!'; S.bt = 99; SFX.fanfare(); }
+    if (S.count >= NEED) { S.phase = 'done'; S.pt = 0; markWon(4); S.bubble = 'BRAVO JESSE!'; S.bt = 99; SFX.fanfare(); }
   }
   return { S,
     enter() { startMusic(4); },
