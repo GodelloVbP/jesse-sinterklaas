@@ -6,7 +6,7 @@
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="theme-color" content="#08070d">
-<title>A surprise for Jesse</title>
+<title>Jesse's Grand Adventure</title>
 <style>
 html,body{margin:0;height:100%;background:#08070d;overflow:hidden;touch-action:none;overscroll-behavior:none;
   -webkit-user-select:none;user-select:none;-webkit-touch-callout:none;-webkit-tap-highlight-color:transparent}
@@ -419,6 +419,7 @@ const SFX = {
   tick() { tone(1500, 0.02, 'square', 0.05); },
   creak() { tone(rnd(70, 110), 0.35, 'sawtooth', 0.04, 50); },
   hiss() { noise(0.5, 0.12, 2500, 'highpass'); },
+  banish() { noise(0.7, 0.4, 2200, 'bandpass'); tone(760, 0.65, 'sawtooth', 0.08, 80); tone(1180, 0.45, 'square', 0.03, 220); },
   collect() { tone(660, 0.08, 'square', 0.08); tone(990, 0.08, 'square', 0.08, null, 0.07); tone(1320, 0.2, 'square', 0.08, null, 0.14); },
   nope() { tone(160, 0.08, 'square', 0.06); },
   key() { noise(0.018, rnd(0.07, 0.11), 3800, 'highpass'); tone(rnd(150, 200), 0.02, 'square', 0.022); },
@@ -438,6 +439,15 @@ const SFX = {
       for (const x of [o, o2, lfo]) { x.start(t); x.stop(t + d + 0.05); }
     }
   },
+  unlock() {
+    noise(0.09, 0.5, 900); tone(110, 0.12, 'square', 0.16, 55); noise(0.05, 0.3, 3000, 'highpass', 0.13);
+    tone(260, 0.42, 'sawtooth', 0.05, 1600, 0.2); noise(0.4, 0.12, 2500, 'bandpass', 0.2);
+    for (const f of [523, 659, 784, 1047]) tone(f, 1.1, 'square', 0.055, null, 0.62);
+    tone(262, 1.2, 'triangle', 0.16, null, 0.62); tone(131, 1.2, 'triangle', 0.12, null, 0.62);
+    tone(1319, 0.08, 'square', 0.08, null, 0.62); tone(1760, 0.55, 'square', 0.08, null, 0.7);
+    const sp = [2093, 2349, 2637, 3136, 3520, 4186];
+    for (let i = 0; i < 14; i++) tone(sp[(i * 3) % sp.length], 0.14, 'triangle', 0.045, null, 0.75 + i * 0.055);
+  },
   heart(v) { tone(62, 0.22, 'sine', 0.45 * v, 36); tone(56, 0.18, 'sine', 0.3 * v, 34, 0.17); },
 };
 // Low drone under the poem screens, one mood per horror reference. Returns a stop function.
@@ -456,6 +466,33 @@ function ambience(kind) {
   for (const fr of P.notes) { const o = AC.createOscillator(), og = AC.createGain(); o.type = P.wave; o.frequency.value = fr; og.gain.value = 0.025; o.connect(og).connect(out); src.push(o); }
   src.forEach(o => o.start(t));
   return () => { const t2 = AC.currentTime; out.gain.cancelScheduledValues(t2); out.gain.setValueAtTime(out.gain.value, t2); out.gain.linearRampToValueAtTime(0, t2 + 0.6); src.forEach(o => o.stop(t2 + 0.7)); };
+}
+// Upbeat chiptune loop for the treasure chest: I-V-vi-IV in C, 140 bpm, scheduled ahead on the audio clock.
+function celebrationMusic() {
+  if (!AC) return () => {};
+  const out = AC.createGain(), t0 = AC.currentTime + 0.05; out.connect(AC.destination);
+  out.gain.setValueAtTime(0, t0); out.gain.linearRampToValueAtTime(0.9, t0 + 0.6);
+  const st = 60 / 140 / 2, hz = n => 440 * 2 ** ((n - 69) / 12);
+  const CH = [[60, 64, 67], [55, 59, 62], [57, 60, 64], [53, 57, 60]];
+  const MEL = [72, 76, 79, 76, 84, 0, 79, 76, 74, 79, 83, 79, 86, 0, 83, 79, 76, 72, 76, 81, 79, 76, 72, 76, 77, 81, 84, 81, 79, 77, 76, 74];
+  const note = (f, t, d, type, v) => { const o = AC.createOscillator(), g = AC.createGain(); o.type = type; o.frequency.value = f; g.gain.setValueAtTime(v, t); g.gain.exponentialRampToValueAtTime(0.001, t + d); o.connect(g).connect(out); o.start(t); o.stop(t + d + 0.02); };
+  const nz = (t, d, v, freq, type) => { const s = AC.createBufferSource(), f = AC.createBiquadFilter(), g = AC.createGain(); s.buffer = getNB(); f.type = type; f.frequency.value = freq; g.gain.setValueAtTime(v, t); g.gain.exponentialRampToValueAtTime(0.001, t + d); s.connect(f).connect(g).connect(out); s.start(t, Math.random() * 0.5); s.stop(t + d + 0.02); };
+  const kick = t => { const o = AC.createOscillator(), g = AC.createGain(); o.frequency.setValueAtTime(150, t); o.frequency.exponentialRampToValueAtTime(45, t + 0.12); g.gain.setValueAtTime(0.5, t); g.gain.exponentialRampToValueAtTime(0.001, t + 0.15); o.connect(g).connect(out); o.start(t); o.stop(t + 0.17); };
+  let step = 0, next = t0;
+  function sched() {
+    while (next < AC.currentTime + 0.25) {
+      const i = step % 8, ch = CH[Math.floor(step / 8) % 4], up = Math.floor(step / 32) % 2 ? 12 : 0;
+      note(hz(ch[0] - 24 + (i % 2 ? 12 : 0)), next, st * 0.9, 'triangle', 0.22);
+      note(hz(ch[i % 3] + 12 + up), next, st * 0.6, 'square', 0.03);
+      const m = MEL[step % 32]; if (m) note(hz(m + up), next, st * 1.6, 'square', 0.065);
+      if (i % 4 === 0) kick(next);
+      if (i % 4 === 2) { nz(next, 0.12, 0.2, 1500, 'highpass'); note(200, next, 0.06, 'triangle', 0.08); }
+      nz(next, 0.03, 0.05, 7000, 'highpass');
+      next += st; step++;
+    }
+  }
+  sched(); const timer = setInterval(sched, 60);
+  return () => { clearInterval(timer); const t = AC.currentTime; out.gain.cancelScheduledValues(t); out.gain.setValueAtTime(out.gain.value, t); out.gain.linearRampToValueAtTime(0, t + 0.5); setTimeout(() => out.disconnect(), 900); };
 }
 function buzz(p) { try { if (navigator.vibrate) navigator.vibrate(p); } catch (e) {} }
 
@@ -614,9 +651,9 @@ function titleScene() {
       for (const s of stars) if (Math.sin(T * 2 + s[2]) > -0.6) R(s[0], s[1], 1, 1, '#c8c8ff');
       ellipse(118, 80, 9, 9, '#f2ecc8'); ellipse(122, 77, 8, 8, '#15133a');
       drawHouses(roofs, 0, 256, '#0b0a18', '#e8b860');
-      text('SINTERKLAAS', 72, 16, '#f0c040', 2, 'c', '#5a2a00');
-      text('SURPRISE', 72, 34, '#ffffff', 2, 'c', '#202050');
-      text('FOR ' + CONFIG.name, 72, 52, '#ffb8d0', 2, 'c', '#402050');
+      text(CONFIG.name + "'S", 72, 12, '#ffb8d0', 2, 'c', '#402050');
+      text('GRAND', 72, 27, '#f0c040', 3, 'c', '#5a2a00');
+      text('ADVENTURE', 72, 47, '#ffffff', 2, 'c', '#202050');
       const fl = Math.round(Math.sin(T * 1.8) * 2);
       ellipse(72, 112 + fl, 30 + Math.sin(T * 3), 30 + Math.sin(T * 3), 'rgba(240,192,64,.12)');
       blit(SPR.sint, 52, 86 + fl, 2);
@@ -776,7 +813,7 @@ const INTROS = [
     icon() { const z = zombieFrames()[0]; ctx.drawImage(z.f[Math.floor(T * 5) % 4], 48, 56, 48, 96 * 0.8); }, make: () => stage1() },
   { title: 'GOLDEN HOUR', lines: ['KILOMETRE 42. 195 M TO GO.', 'TAP LEFT AND RIGHT IN TURN.', 'SAME SIDE TWICE? YOU TRIP!', 'THE DEAD ARE RUNNING TOO...'],
     icon() { drawRunner(72, 124, T * 8, 2, CONFIG.code[1], false); }, make: () => stage2() },
-  { title: 'THE LAST SHOW', lines: ['THE THEATRE IS DARK.', 'DRAG = MOVE THE SPOTLIGHT.', 'SEE SOMETHING FROM THE LIST?', 'TAP IT TO GRAB IT.', 'CAREFUL: SOMETHING CREEPS CLOSER', 'WHEN THE LIGHT IS NOT ON IT.'],
+  { title: 'THE LAST SHOW', lines: ['THE THEATRE IS DARK.', 'DRAG = MOVE THE SPOTLIGHT.', 'SEE SOMETHING FROM THE LIST?', 'TAP IT TO GRAB IT.', 'SOMETHING CREEPS UP IN THE DARK.', 'SHINE ON IT UNTIL IT VANISHES!'],
     icon() { blit(SPR.skull, 54, 66, 4); }, make: () => stage3() },
 ];
 function introScene(n) {
@@ -1370,7 +1407,9 @@ const ICON = {
   CROWN: layer(22, 14, q => q.drawImage(SPR.crown, 4, 3)),
   TICKET: outline(layer(22, 14, q => { R(3, 3, 16, 8, '#f0e0b0', q); R(3, 3, 3, 8, '#c02030', q); for (let y = 4; y < 11; y += 2) R(7, y, 1, 1, '#a08860', q); R(9, 5, 8, 1, '#8a6a3a', q); R(9, 8, 6, 1, '#8a6a3a', q); }), '#2a1a0a'),
 };
-const ICONG = Object.fromEntries(Object.entries(ICON).map(([k, c]) => [k, tint(c, '#3a3440')]));
+// In-world versions get a dark outline so they stand out from the clutter under the spotlight.
+const ICONW = Object.fromEntries(Object.entries(ICON).map(([k, c]) => [k, outline(layer(24, 16, q => q.drawImage(c, 1, 1)), '#0a0608')]));
+const ICON_NAME = { MASK: 'MASKS', SKULL: 'SKULL', CROWN: 'CROWN', TICKET: 'TICKET' };
 let THEATRE = null;
 function theatreBG() {
   if (THEATRE) return THEATRE;
@@ -1470,16 +1509,31 @@ function stage3() {
   const items = [
     { id: 'MASK', x: 92, y: 248 }, { id: 'SKULL', x: 176, y: 204 }, { id: 'CROWN', x: 114, y: 228 }, { id: 'TICKET', x: 60, y: 343 },
   ].map((o, i) => ({ ...o, found: 0, sp: i * 0.7 }));
-  const slot = i => [8 + i * 24, 40];
-  const S = { sx: 108, sy: 160, tx: 108, ty: 160, a: 0, scare: 0, phase: 'play', pt: 0, lit: false, creakT: 2, hbT: 1, pops: [], fly: [], touch: null };
-  const fig = () => { const d = S.a; return { x: 108 + Math.sin(T * 0.5) * 60 * (1 - d * 0.6), fy: 205 + d * 175, s: 1.3 + d * 3.4 }; };
+  const slot = i => [8 + i * 27, 37];
+  const BURN = 1.2; // seconds of light that make the figure vanish
+  const S = { sx: 108, sy: 160, tx: 108, ty: 160, scare: 0, phase: 'play', pt: 0, lit: false, creakT: 2, hbT: 1, pops: [], fly: [], ash: [], touch: null,
+    m: { bx: 40, a: 0, st: 'in', burn: 0, goneT: 0, fast: false, ph: 0, enter: 1 }, lastX: 108, banished: 0 };
+  // The figure walks from the back of the stage (a = 0) towards the audience (a = 1), drifting to the centre.
+  const fig = () => { const m = S.m, d = m.a; return { x: lerp(m.bx, 108, d * 0.6) + Math.sin(T * 0.8 + m.ph) * 12 * (1 - d * 0.6), fy: 205 + d * 175, s: 1.3 + d * 3.4 }; };
+  // It comes back fast, from the side of the stage away from where it was last seen.
+  function respawn() {
+    const spots = [40, 76, 140, 176].filter(x => Math.abs(x - S.lastX) > 50);
+    Object.assign(S.m, { bx: pick(spots), a: 0, st: 'in', burn: 0, fast: true, ph: rnd(0, 6), enter: 0 });
+    SFX.creak();
+  }
+  function banish(f) {
+    const m = S.m; S.lastX = f.x; m.st = 'gone'; m.goneT = rnd(1.8, 3); S.banished++;
+    for (let i = 0; i < 30; i++) S.ash.push({ x: f.x + rnd(-6, 6) * f.s, y: f.fy - rnd(0, 34) * f.s, vx: rnd(-18, 18), vy: rnd(-45, -8), t: rnd(0.5, 1.2) });
+    S.pops.push({ txt: 'BEGONE!', x: f.x, y: Math.max(76, f.fy - 38 * f.s), t: 1 });
+    SFX.banish(); buzz(60);
+  }
   function tapAt(x, y) {
     const it = items.filter(o => !o.found).map(o => ({ o, d: Math.hypot(o.x - x, o.y - y) })).sort((a, b) => a.d - b.d)[0];
-    if (it && it.d < 14) {
+    if (it && it.d < 20) {
       if (Math.hypot(it.o.x - S.sx, it.o.y - S.sy) < R0 - 4) {
         it.o.found = 1; SFX.collect(); buzz(40);
         const i = items.indexOf(it.o); S.fly.push({ id: it.o.id, x0: it.o.x, y0: it.o.y, i, t: 0 });
-        S.pops.push({ txt: it.o.id + '!', x: it.o.x, y: it.o.y - 14, t: 1.2 });
+        S.pops.push({ txt: ICON_NAME[it.o.id] + '!', x: it.o.x, y: it.o.y - 20, t: 1.2 });
         return;
       }
     }
@@ -1493,32 +1547,40 @@ function stage3() {
       S.sx = lerp(S.sx, S.tx, 1 - Math.exp(-14 * dt)); S.sy = lerp(S.sy, S.ty, 1 - Math.exp(-14 * dt));
       for (const p of S.pops) { p.y -= 15 * dt; p.t -= dt; }
       S.pops = S.pops.filter(p => p.t > 0);
+      for (const a of S.ash) { a.x += a.vx * dt; a.y += a.vy * dt; a.t -= dt; }
+      S.ash = S.ash.filter(a => a.t > 0);
       for (const f of S.fly) f.t += dt * 1.6;
       S.fly = S.fly.filter(f => f.t < 1);
       if (S.scare > 0) { S.scare -= dt; return; }
       if (S.phase === 'play') {
-        const f = fig(), cx = clamp(S.sx, f.x - 5 * f.s, f.x + 5 * f.s), cy = clamp(S.sy, f.fy - 34 * f.s, f.fy);
-        const lit = Math.hypot(S.sx - cx, S.sy - cy) < R0 * 0.8;
-        if (lit && !S.lit) SFX.hiss();
+        const m = S.m, found = items.filter(p => p.found).length;
+        let lit = false;
+        if (m.st === 'in') {
+          m.enter = Math.min(1, m.enter + dt * 2.5);
+          const f = fig(), cx = clamp(S.sx, f.x - 5 * f.s, f.x + 5 * f.s), cy = clamp(S.sy, f.fy - 34 * f.s, f.fy);
+          lit = Math.hypot(S.sx - cx, S.sy - cy) < R0 * 0.8;
+          if (lit && !S.lit) SFX.hiss();
+          if (lit) { m.burn += dt / BURN; m.a = Math.max(0, m.a - 0.05 * dt); if (m.burn >= 1) banish(f); }
+          else {
+            m.burn = Math.max(0, m.burn - dt * 0.5);
+            if (S.pt > 3) { m.a += ((m.fast ? 0.3 : 0.12) + found * 0.03) * dt; S.creakT -= dt; if (S.creakT <= 0) { S.creakT = rnd(1.2, 2.8); SFX.creak(); } }
+          }
+          if (m.a >= 1) { S.scare = 1; shake = 10; SFX.scare(); buzz([150, 60, 250]); S.lastX = f.x; m.st = 'gone'; m.goneT = 1.2; }
+        } else { m.goneT -= dt; if (m.goneT <= 0) respawn(); }
         S.lit = lit;
-        const found = items.filter(p => p.found).length;
-        if (S.pt > 3) {
-          if (lit) S.a = Math.max(0, S.a - 0.15 * dt);
-          else { S.a += (0.13 + found * 0.03) * dt; S.creakT -= dt; if (S.creakT <= 0) { S.creakT = rnd(1.2, 2.8); SFX.creak(); } }
-        }
-        S.hbT -= dt; if (S.hbT <= 0) { SFX.heart(0.4 + S.a * 0.6); S.hbT = lerp(1.4, 0.36, S.a); }
-        if (S.a >= 1) { S.scare = 1; S.a = 0; shake = 10; SFX.scare(); buzz([150, 60, 250]); }
+        const near = m.st === 'in' ? m.a : 0;
+        S.hbT -= dt; if (S.hbT <= 0) { SFX.heart(0.4 + near * 0.6); S.hbT = lerp(1.4, 0.36, near); }
         if (items.every(p => p.found) && S.fly.length === 0) { S.phase = 'lights'; S.pt = 0; }
       } else if (S.phase === 'lights') { if (S.pt > 1.8) go(ticketScene()); }
     },
     draw() {
       ctx.drawImage(bg, 0, 0);
-      for (const o of items) if (!o.found) blit(ICON[o.id], o.x - 11, o.y - 7);
-      const f = fig(), fade = S.phase === 'play' ? 1 : Math.max(0, 1 - S.pt * 2);
-      if (fade > 0) {
-        const sh = S.lit ? Math.sin(T * 40) * 0.6 * f.s : 0, x = f.x + sh, s = f.s, fy = f.fy;
+      for (const o of items) if (!o.found) { ctx.globalAlpha = 0.4; ellipse(o.x, o.y + 12, 16, 3, '#000'); ctx.globalAlpha = 1; blit(ICONW[o.id], o.x - 24, o.y - 16, 2); }
+      const m = S.m, f = fig(), fade = (S.phase === 'play' ? 1 : Math.max(0, 1 - S.pt * 2)) * m.enter;
+      if (fade > 0 && m.st === 'in' && !(m.burn > 0.75 && Math.random() < 0.3)) {
+        const b = m.burn, sh = S.lit ? Math.sin(T * 40) * (0.6 + b * 2.2) * f.s : 0, x = f.x + sh, s = f.s, fy = f.fy;
         ctx.globalAlpha = fade;
-        const col = S.lit ? '#1c1418' : '#050306';
+        const col = !S.lit ? '#050306' : b < 0.4 ? '#1c1418' : b < 0.75 ? '#3a2c34' : '#6a5866';
         poly([[x - 4 * s, fy - 25 * s], [x + 4 * s, fy - 25 * s], [x + 6 * s, fy], [x - 6 * s, fy]], col);
         ellipse(x, fy - 29 * s, 3.5 * s, 4.5 * s, col);
         const w = Math.max(1, Math.round(s));
@@ -1540,16 +1602,21 @@ function stage3() {
         ctx.drawImage(DK, 0, 0);
       }
       ctx.globalAlpha = 0.5 + Math.sin(T * 7) * 0.05; ellipse(66, 232, 5, 5, '#ffe6a0'); ctx.globalAlpha = 1; R(65, 231, 2, 3, '#fff8e0');
+      for (const a of S.ash) { ctx.globalAlpha = Math.min(1, a.t * 1.5); R(a.x, a.y, 2, 2, '#8a7a86'); ctx.globalAlpha = 1; }
       if (S.phase === 'play') {
-        if (!S.lit && Math.sin(T * 1.3) > -0.7) { const w = Math.max(1, Math.round(f.s * 0.8)); ctx.globalAlpha = 0.75; R(f.x - 1.6 * f.s - w / 2, f.fy - 30 * f.s, w, w, '#e8e8ff'); R(f.x + 1.6 * f.s - w / 2, f.fy - 30 * f.s, w, w, '#e8e8ff'); ctx.globalAlpha = 1; }
-        for (const o of items) if (!o.found && ((T + o.sp) % 2.8) < 0.22) { R(o.x, o.y - 3, 1, 7, '#fff8d0'); R(o.x - 3, o.y, 7, 1, '#fff8d0'); }
+        if (m.st === 'in' && S.lit && S.banished === 0 && m.burn > 0.05) text('KEEP THE LIGHT ON IT!', 108, 72, '#ffe08a', 1, 'c', '#000');
+        if (m.st === 'in' && !S.lit && Math.sin(T * 1.3) > -0.7) { const w = Math.max(1, Math.round(f.s * 0.8)); ctx.globalAlpha = 0.75; R(f.x - 1.6 * f.s - w / 2, f.fy - 30 * f.s, w, w, '#e8e8ff'); R(f.x + 1.6 * f.s - w / 2, f.fy - 30 * f.s, w, w, '#e8e8ff'); ctx.globalAlpha = 1; }
         if (S.pt < 3.5) text('DRAG YOUR FINGER', 108, 140, '#ffffff', 2, 'c', '#000');
       }
       // zoeklijst
-      panel(4, 36, 4 * 24 + 28, 22, 'rgba(8,6,14,.85)', '#c8a040');
-      items.forEach((o, i) => { const [x, y] = slot(i), done = o.found && !S.fly.some(f => f.i === i); blit(done ? ICON[o.id] : ICONG[o.id], x - 1, y); if (done) { R(x + 15, y + 9, 2, 2, '#40e060'); R(x + 17, y + 7, 2, 2, '#40e060'); R(x + 19, y + 5, 2, 2, '#40e060'); } });
-      text('FIND', 104, 44, '#c8a040', 1);
-      for (const fl of S.fly) { const [x, y] = slot(fl.i), e = 1 - (1 - fl.t) * (1 - fl.t); blit(ICON[fl.id], lerp(fl.x0 - 11, x - 1, e), lerp(fl.y0 - 7, y, e) - Math.sin(fl.t * Math.PI) * 30); }
+      panel(4, 33, 112, 30, 'rgba(8,6,14,.88)', '#c8a040');
+      items.forEach((o, i) => {
+        const [x, y] = slot(i), done = o.found && !S.fly.some(f => f.i === i);
+        if (done) ctx.globalAlpha = 0.35; blit(ICON[o.id], x, y); ctx.globalAlpha = 1;
+        text(ICON_NAME[o.id], x + 11, y + 18, done ? '#40e060' : '#e8e0c8', 1, 'c');
+        if (done) { R(x + 6, y + 7, 2, 2, '#40e060'); R(x + 8, y + 9, 2, 2, '#40e060'); R(x + 10, y + 7, 2, 2, '#40e060'); R(x + 12, y + 5, 2, 2, '#40e060'); R(x + 14, y + 3, 2, 2, '#40e060'); }
+      });
+      for (const fl of S.fly) { const [x, y] = slot(fl.i), e = 1 - (1 - fl.t) * (1 - fl.t), sc = lerp(2, 1, e); blit(ICON[fl.id], lerp(fl.x0 - 22, x, e), lerp(fl.y0 - 14, y, e) - Math.sin(fl.t * Math.PI) * 30, sc); }
       for (const p of S.pops) text(p.txt, p.x, p.y, '#ffe08a', 1, 'c', '#000');
       if (S.scare > 0) {
         const j = () => Math.round(rnd(-4, 4));
@@ -1715,14 +1782,16 @@ function finale() {
   const CAP_T = 3.0, CAP_D = 1.2; // beanie leaves the chest at CAP_T and lands on Jesse's head CAP_D later
   function burst(n, x = 72, y = 100) { for (let i = 0; i < n; i++) S.conf.push({ x, y, vx: rnd(-80, 80), vy: rnd(-130, -30), c: pick(CONF), t: rnd(2, 4), p: rnd(0, 6) }); }
   function tryOpen() {
-    if (S.d.join('') === code) { S.phase = 'open'; S.pt = 0; SFX.ding(); buzz([40, 40, 120]); }
+    if (S.d.join('') === code) { S.phase = 'open'; S.pt = 0; SFX.unlock(); buzz([40, 40, 120]); }
     else { S.wob = 0.5; SFX.wrong(); buzz(120); }
   }
   return { S,
+    exit() { if (S.mus) S.mus(); },
     update(dt) {
       S.pt += dt; S.wob = Math.max(0, S.wob - dt); S.confirm = Math.max(0, S.confirm - dt);
       if (S.phase === 'open') {
-        if (S.pt > 0.6 && !S.fan) { S.fan = 1; SFX.fanfare(); burst(90); }
+        if (S.pt > 0.6 && !S.fan) { S.fan = 1; burst(90); shake = 4; }
+        if (S.pt > 1.6 && !S.mus) S.mus = celebrationMusic();
         if (S.pt > CAP_T + CAP_D && !S.capped) { S.capped = 1; SFX.ding(); burst(28, 24, 140); }
         if (S.pt > 1 && Math.random() < dt * 8) S.conf.push({ x: rnd(0, 144), y: -4, vx: rnd(-10, 10), vy: rnd(10, 30), c: pick(CONF), t: 6, p: rnd(0, 6) });
       }
