@@ -167,15 +167,15 @@ const RUNNER_ROWS = [
 ];
 const SKULL_ROWS = ['..kkkkk..', '.kwwwwwk.', 'kwwwwwwwk', 'kwkkwkkwk', 'kwkkwkkwk', 'kwwwkwwwk', '.kwwwwwk.', '..kwkwk..', '...kkk...'];
 // The two real beanies in the box: a black alpaca one with llamas and BOLIVIA lettering, and a navy pom-pom one with a leather patch.
+// Sized to the portrait heads (16 px across, one pixel of knit past each side of the skull) so the cuff
+// sits on the brow line like a pulled-on beanie rather than a hat balanced on top.
 const BOLIVIA_ROWS = [
-  '.....kkkkkkkk.....', '...kkBBBBBBBBkk...', '..kBBBBBBBBBBBBk..', '.kBBwwBBBBBwwBBBk.', '.kBBBwBBBBBBwBBBk.',
-  'kBBBBwwwwBBBwwwwBk', 'kBBBBwwwwBBBwwwwBk', 'kBBBBwBBwBBBwBBwBk', 'kWWWWWWWWWWWWWWWWk', 'kWBWBWBWBWBWBWBWBk',
-  'kBBBBBBBBBBBBBBBBk', 'kBwwBwBwBwwBwBwwBk', 'kBwBBwBwBwBBwBwBBk', '.kkkkkkkkkkkkkkkk.',
+  '....kkkkkkkk....', '..kkBBBBBBBBkk..', '.kBwBBBwBBBwBBk.', 'kBBwwwBwwwBwwwBk', 'kBBwBwBwBwBwBwBk',
+  'kWWWWWWWWWWWWWWk', 'kWBWBWBWBWBWBWBk', 'kBwwBwBwBwwBwwBk', 'kBwBBwBwBwBBwBBk', '.kkkkkkkkkkkkkk.',
 ];
 const POMPOM_ROWS = [
-  '......kkkk......', '....kkPwPPkk....', '...kPPwPPwPPk...', '...kPwPPwPPPk...', '....kkPPwPkk....',
-  '...kNnNnNnNnk...', '..kNnNnNnNnNnk..', '.kNnNnNnNnNnNnk.', '.kNnNnNnNnNnNnk.', 'kNnNnNnNnNnNnNnk',
-  'kWNWNNWNWNNWNWNk', 'kNWNWNLLLLNWNWNk', 'kWNNWNLDDLWNNWNk', 'kNWNWNLLLLNWNWWk', 'kWNWNWNNWNWNWNNk', '.kkkkkkkkkkkkkk.',
+  '......kkkk......', '.....kPwPwk.....', '....kkwPPwkk....', '..kkNnNnNnNnkk..', '.kNnNnNnNnNnNnk.',
+  'kNnNnNnNnNnNnNnk', 'kNnNnNnNnNnNnNnk', 'kWNWNWLLLLWNWNWk', 'kNWNWNLDDLNWNWNk', 'kWNNWNLLLLWNNWNk', '.kkkkkkkkkkkkkk.',
 ];
 const HEART_ROWS = ['.rr.rr.', 'rrrrrrr', 'rrrrrrr', '.rrrrr.', '..rrr..', '...r...'];
 const CROWN_ROWS = ['.y...y...y.', '.yy.yyy.yy.', '.yyyyyyyyy.', '.yryybyygy.', '.yyyyyyyyy.', '.YYYYYYYYY.'];
@@ -1541,11 +1541,57 @@ function placeItems() {
   }
   return [{ id: 'MASK', x: 52, y: 270 }, { id: 'SKULL', x: 180, y: 202 }, { id: 'CROWN', x: 114, y: 228 }, { id: 'TICKET', x: 60, y: 343 }];
 }
+// Static part of the jump-scare face, painted once: hair, skull-like face, sockets, tears, cracks.
+let GHOSTFACE = null;
+function ghostFace() {
+  if (GHOSTFACE) return GHOSTFACE;
+  let sd = 11; const sr = () => (sd = (sd * 16807) % 2147483647) / 2147483647;
+  GHOSTFACE = layer(216, 384, g => {
+    // hair behind the head, hanging past the bottom of the screen
+    ellipse(108, 150, 96, 118, '#0a080b', g);
+    for (let x = 8; x < 208; x += 3) { if (x > 62 && x < 154) continue; const y1 = 230 + sr() * 160; R(x, 70 + sr() * 40, 2 + (sr() * 2 | 0), y1, ['#151118', '#0d0a0f', '#1d1820'][x % 3], g); }
+    // gaunt face: wide temples, sunken cheeks, long narrow jaw
+    const F = [[58, 118], [72, 80], [96, 62], [120, 62], [144, 80], [158, 118], [162, 170], [154, 220], [142, 282], [124, 336], [108, 344], [92, 336], [74, 282], [62, 220], [54, 170]];
+    poly(F, '#b8bcae', g);
+    g.save(); g.beginPath(); F.forEach(([x, y], i) => i ? g.lineTo(x, y) : g.moveTo(x, y)); g.closePath(); g.clip();
+    const lg = g.createLinearGradient(54, 0, 162, 0); lg.addColorStop(0, 'rgba(230,236,222,.55)'); lg.addColorStop(0.45, 'rgba(0,0,0,0)'); lg.addColorStop(1, 'rgba(20,26,22,.55)');
+    g.fillStyle = lg; g.fillRect(0, 0, 216, 384);
+    ellipse(76, 240, 13, 38, '#7e8478', g); ellipse(140, 240, 13, 38, '#6e746a', g);     // hollow cheeks
+    ellipse(108, 344, 22, 14, '#868c80', g);                                              // chin shadow
+    ellipse(64, 140, 8, 22, '#8a9084', g); ellipse(152, 140, 8, 22, '#767c70', g);       // temples
+    // dithered grime
+    for (let i = 0; i < 900; i++) { const x = 54 + sr() * 110, y = 60 + sr() * 290; R(x, y, 1, 1, sr() < 0.5 ? '#9aa092' : '#c8ccbe', g); }
+    g.restore();
+    // eye sockets, the right one bigger and lower: nothing about this face is symmetrical
+    // sunken, drooping sockets that fade into the skin instead of hard rings
+    g.fillStyle = 'rgba(40,44,38,.55)'; g.beginPath(); g.ellipse(108, 146, 56, 12, 0, 0, Math.PI * 2); g.fill(); // heavy brow shadow
+    for (const [x, y, rx, ry, tilt] of [[84, 170, 20, 24, -0.35], [133, 167, 22, 28, 0.3]]) {
+      const gr = g.createRadialGradient(x, y + 2, 2, x, y + 2, ry + 10);
+      gr.addColorStop(0, '#000'); gr.addColorStop(0.55, '#020202'); gr.addColorStop(0.78, 'rgba(24,26,22,.85)'); gr.addColorStop(1, 'rgba(60,64,56,0)');
+      g.fillStyle = gr; g.beginPath(); g.ellipse(x, y + 2, rx + 10, ry + 10, tilt, 0, Math.PI * 2); g.fill();
+      g.fillStyle = '#000'; g.beginPath(); g.ellipse(x, y + 4, rx - 6, ry - 4, tilt, 0, Math.PI * 2); g.fill();
+    }
+    // black tears running from the sockets
+    for (const [x, y0, l] of [[76, 192, 70], [88, 194, 104], [126, 192, 58], [140, 192, 120], [133, 194, 86]]) { R(x, y0, 2, l, '#0c0606', g); ellipse(x + 1, y0 + l, 2, 3, '#0c0606', g); R(x + 2, y0, 1, l * 0.6, '#2a1c1c', g); }
+    // collapsed nose
+    poly([[108, 198], [100, 224], [106, 222]], '#2a2c26', g); poly([[108, 198], [116, 224], [110, 222]], '#1a1c18', g);
+    // cracks
+    const crack = (x, y, a, n) => { for (let i = 0; i < n; i++) { const nx = x + Math.cos(a) * 7, ny = y + Math.sin(a) * 7; line(x, y, nx, ny, '#4a4e44', g); x = nx; y = ny; a += (sr() - 0.5) * 1.2; } };
+    crack(96, 66, 1.9, 6); crack(150, 112, 2.3, 5); crack(66, 206, 1.2, 5); crack(130, 300, 2.0, 4); crack(118, 70, 1.4, 4);
+    // wet strands over the forehead and across the left eye
+    for (let n = 0; n < 46; n++) {
+      const x0 = 60 + sr() * 98, len = x0 < 100 ? 50 + sr() * 150 : 14 + sr() * 70, ph = sr() * 6, w = sr() < 0.3 ? 2 : 1, c = sr() < 0.5 ? '#0c090e' : '#1c1820';
+      for (let y = 54; y < 54 + len; y++) R(x0 + Math.sin(y * 0.06 + ph) * 3 + (y - 54) * (x0 < 108 ? -0.04 : 0.04), y, w, 1, c, g);
+    }
+    R(60, 50, 96, 8, '#0c090e', g);
+  });
+  return GHOSTFACE;
+}
 function stage3() {
   const R0 = 36, bg = theatreBG();
   const DK = mk(216, 384), DG = DK.getContext('2d');
   const items = placeItems().map(o => ({ ...o, found: 0 }));
-  const slot = i => [8 + i * 27, 37];
+  const slot = i => [56 + i * 27, 37];
   const BURN = 1.2; // seconds of light that make the figure vanish
   const S = { sx: 108, sy: 160, tx: 108, ty: 160, phase: 'play', pt: 0, lit: false, creakT: 2, hbT: 1, pops: [], fly: [], ash: [], touch: null,
     m: { bx: 40, a: 0, st: 'in', burn: 0, goneT: 0, fast: false, ph: 0, enter: 1 }, lastX: 108, banished: 0 };
@@ -1585,19 +1631,33 @@ function stage3() {
     DG.globalAlpha = 1; DG.globalCompositeOperation = 'source-over';
     ctx.drawImage(DK, 0, 0);
   }
+  // Jump scare: a gaunt drowned-ghost face with hollow eyes, black tears and a jaw that tears open.
   function scareFace(t) {
-    const j = () => Math.round(rnd(-4, 4)), z = t < 0.12 ? lerp(0.4, 1.15, t / 0.12) : 1.15 - (t - 0.12) * 0.08;
+    const face = ghostFace(), z = t < 0.12 ? lerp(0.35, 1.12, t / 0.12) : 1.12 + (t - 0.12) * 0.06;
+    const jx = rnd(-3, 3), jy = rnd(-3, 3), o = clamp(0.55 + t * 1.6, 0.55, 1.15) + Math.sin(T * 40) * 0.03;
     R(0, 0, 216, 384, '#000');
-    ctx.save(); ctx.translate(108, 190); ctx.scale(z, z); ctx.translate(-108, -190);
-    ellipse(108 + j(), 180 + j(), 80, 114, '#d8d4c8');
-    ellipse(72, 156, 28, 34, '#8a8478'); ellipse(144, 156, 28, 34, '#8a8478');
-    ellipse(60, 225, 15, 27, '#aaa498'); ellipse(156, 225, 15, 27, '#aaa498');
-    ellipse(72 + j(), 153, 19, 25, '#000'); ellipse(144 + j(), 153, 19, 25, '#000');
-    R(70, 151, 3, 3, '#ff2020'); R(142, 151, 3, 3, '#ff2020');
-    ellipse(108 + j(), 252, 27, 51 * (0.6 + Math.random() * 0.4), '#000');
-    line(60, 90, 84, 120, '#8a8478'); line(150, 84, 135, 117, '#8a8478'); line(90, 285, 78, 300, '#8a8478');
+    ctx.save(); ctx.translate(108 + jx, 200 + jy); ctx.scale(z, z); ctx.translate(-108, -200);
+    ctx.drawImage(face, 0, 0);
+    // the mouth stretches open while it screams
+    const mb = 246 + 78 * o;
+    poly([[88, 246], [128, 246], [125, 246 + 46 * o], [114, mb], [102, mb], [91, 246 + 46 * o]], '#3a0a0c');
+    poly([[92, 250], [124, 250], [121, 246 + 44 * o], [112, mb - 5], [104, mb - 5], [95, 246 + 44 * o]], '#120203');
+    ellipse(108, 246 + 50 * o, 9, 18 * o, '#000');
+    for (let i = 0; i < 9; i++) { const x = 90 + i * 4, l = 6 + ((i * 7) % 4) * 2; poly([[x, 246], [x + 3.5, 246], [x + 1.5 + (i % 2), 246 + l]], i % 3 ? '#cfc6a0' : '#a89e7a'); }
+    for (let i = 0; i < 6; i++) { const x = 99 + i * 3.4, l = 4 + ((i * 5) % 3) * 2; poly([[x, mb - 1], [x + 3, mb - 1], [x + 1.5, mb - 1 - l]], '#b8ae8a'); }
+    thick(ctx, 88, 246, 128, 246, '#4a4c44', 1);
+    // pinprick pupils that never blink
+    const pv = Math.random() < 0.85;
+    for (const [ex, ey] of [[86, 176], [131, 174]]) {
+      if (pv) { ctx.globalAlpha = 0.3; ellipse(ex, ey, 3, 3, '#d8fff0'); ctx.globalAlpha = 1; R(ex - 1, ey - 1, 2, 2, '#f4fff8'); }
+    }
     ctx.restore();
-    if (Math.random() < 0.5) { ctx.globalAlpha = 0.35; R(0, 0, 216, 384, '#a00010'); ctx.globalAlpha = 1; }
+    // signal glitch: a few horizontal bands slip sideways
+    const k = cv.width / 216;
+    for (let i = 0; i < 3; i++) if (Math.random() < 0.6) { const y = rnd(0, 360), h = rnd(3, 14); ctx.drawImage(cv, 0, y * k, cv.width, h * k, rnd(-10, 10), y, 216, h); }
+    const g = ctx.createRadialGradient(108, 200, 70, 108, 200, 230); g.addColorStop(0, 'rgba(0,0,0,0)'); g.addColorStop(1, 'rgba(0,0,0,.85)');
+    ctx.fillStyle = g; ctx.fillRect(0, 0, 216, 384);
+    if (Math.random() < 0.3) { ctx.globalAlpha = 0.3; R(0, 0, 216, 384, '#8a0010'); ctx.globalAlpha = 1; }
   }
   function curtains(w) { // the theatre curtains close from both sides, folds moving with each half
     R(0, 0, w, 384, '#7a1020'); R(216 - w, 0, w, 384, '#7a1020');
@@ -1706,15 +1766,17 @@ function stage3() {
       ctx.drawImage(bg, 0, 0);
       for (const o of items) if (!o.found) { ctx.globalAlpha = 0.4; ellipse(o.x, o.y + 12, 16, 3, '#000'); ctx.globalAlpha = 1; blit(ICONW[o.id], o.x - 24, o.y - 16, 2); }
       const m = S.m, f = fig(), fade = (S.phase === 'play' ? 1 : Math.max(0, 1 - S.pt * 2)) * m.enter;
+      let body = null;
       if (fade > 0 && m.st === 'in' && !(m.burn > 0.75 && Math.random() < 0.3)) {
-        const b = m.burn, sh = S.lit ? Math.sin(T * 40) * (0.6 + b * 2.2) * f.s : 0, x = f.x + sh, s = f.s, fy = f.fy;
-        ctx.globalAlpha = fade;
-        drawFigure(x, fy, s, !S.lit ? '#050306' : b < 0.4 ? '#1c1418' : b < 0.75 ? '#3a2c34' : '#6a5866');
-        ctx.globalAlpha = 1;
+        const b = m.burn, sh = S.lit ? Math.sin(T * 40) * (0.6 + b * 2.2) * f.s : 0;
+        body = [f.x + sh, f.fy, f.s, !S.lit ? '#050306' : b < 0.4 ? '#1c1418' : b < 0.75 ? '#3a2c34' : '#6a5866'];
+        ctx.globalAlpha = fade; drawFigure(...body); ctx.globalAlpha = 1;
       }
       const dark = S.phase === 'play' ? 0.94 : Math.max(0, 0.94 * (1 - S.pt / 1.2));
       if (dark > 0) darkness(S.sx, S.sy, R0, dark);
       ctx.globalAlpha = 0.5 + Math.sin(T * 7) * 0.05; ellipse(66, 232, 5, 5, '#ffe6a0'); ctx.globalAlpha = 1; R(65, 231, 2, 3, '#fff8e0');
+      // The ghost-light bulb is drawn over the darkness; when the figure stands in front of it, it must block the bulb.
+      if (body) { ctx.save(); ctx.beginPath(); ctx.arc(66, 232, 8, 0, Math.PI * 2); ctx.clip(); ctx.globalAlpha = fade; drawFigure(...body); ctx.restore(); }
       for (const a of S.ash) { ctx.globalAlpha = Math.min(1, a.t * 1.5); R(a.x, a.y, 2, 2, '#8a7a86'); ctx.globalAlpha = 1; }
       if (S.phase === 'play') {
         if (m.st === 'in' && S.lit && S.banished === 0 && m.burn > 0.05) text('KEEP THE LIGHT ON IT!', 108, 72, '#ffe08a', 1, 'c', '#000');
@@ -1722,7 +1784,7 @@ function stage3() {
         if (S.pt < 3.5) text('DRAG YOUR FINGER', 108, 140, '#ffffff', 2, 'c', '#000');
       }
       // zoeklijst
-      panel(4, 33, 112, 30, 'rgba(8,6,14,.88)', '#c8a040');
+      panel(52, 33, 112, 30, 'rgba(8,6,14,.88)', '#c8a040');
       items.forEach((o, i) => {
         const [x, y] = slot(i), done = o.found && !S.fly.some(f => f.i === i);
         if (done) ctx.globalAlpha = 0.35; blit(ICON[o.id], x, y); ctx.globalAlpha = 1;
@@ -1881,15 +1943,20 @@ const PRIDE = ['#e40303', '#ff8c00', '#ffed00', '#008026', '#004dff', '#750787']
 const CONF = ['#c8202e', '#f0c040', '#ffffff', '#ffe08a', '#e83a4a'];
 function finale() {
   const code = CONFIG.code;
-  const S = { d: [0, 0, 0], phase: 'lock', pt: 0, wob: 0, conf: [], confirm: 0 };
+  const S = { d: [0, 0, 0], phase: 'lock', pt: 0, wob: 0, conf: [], confirm: 0, sw: 0, swT: 9, swaps: 0 };
   const dialX = i => 49 + i * 16;
   const CAP_D = 1.2; // seconds a beanie spends flying from the box to a head
   // Each beanie rises out of the box beside the other, then flies to its owner: Bolivia to Jesse, pom-pom to Nikos.
   // tx/ty: top-left on the head at scale 2 (Jesse's head centre x 24, Nikos's x 120; both stand at y 142).
   const CAPS = [
-    { img: SPR.bolivia, ax: 44, t: 3.0, tx: 24 - 18, ty: 129, who: 0 },
-    { img: SPR.pompom, ax: 100, t: 3.6, tx: 120 - 16, ty: 127, who: 1 },
+    { img: SPR.bolivia, ax: 44, t: 3.0, who: 0 },
+    { img: SPR.pompom, ax: 100, t: 3.6, who: 1 },
   ];
+  // Where a beanie sits on each head at scale 2: both heads are centred 13 px into a 26 px portrait,
+  // so the 16 px beanie starts 5 px in; its bottom edge rests just above the eyebrows (Jesse row 6, Nikos row 7).
+  const HEADS = [{ x: -2, brow: 6 }, { x: 94, brow: 7 }];
+  const onHead = (c, who, hop) => [HEADS[who].x + 10, 142 + 2 * (HEADS[who].brow - c.img.height + 1) + hop];
+  const SWAP_D = 0.7;
   const W = 84; // lockbox width
   // Rounded rectangle with a 2 px corner, like the pressed-steel cash box.
   const rr = (x, y, w, h, c) => { R(x + 2, y, w - 4, 1, c); R(x + 1, y + 1, w - 2, 1, c); R(x, y + 2, w, h - 4, c); R(x + 1, y + h - 2, w - 2, 1, c); R(x + 2, y + h - 1, w - 4, 1, c); };
@@ -1927,6 +1994,7 @@ function finale() {
     exit() { if (S.mus) S.mus(); },
     update(dt) {
       S.pt += dt; S.wob = Math.max(0, S.wob - dt); S.confirm = Math.max(0, S.confirm - dt);
+      if (S.swT < SWAP_D && (S.swT += dt) >= SWAP_D) { SFX.ding(); burst(14, 24, 140); burst(14, 120, 140); }
       if (S.phase === 'open') {
         if (S.pt > 0.6 && !S.fan) { S.fan = 1; burst(90); shake = 4; }
         if (S.pt > 1.6 && !S.mus) S.mus = celebrationMusic();
@@ -1979,14 +2047,24 @@ function finale() {
           const j = -Math.round(Math.abs(Math.sin(T * 6)) * 2);
           blit(SPR.jesse, lerp(-56, -2, ease), 142 + j, 2);
           blit(SPR.nikos, lerp(148, 94, ease), 142 + (j ? -2 - j : 0), 2);
+          const hops = [j, j ? -2 - j : 0];
           for (const c of CAPS) if (S.pt >= c.t) {
-            // arcs over from where it hovered and settles on the head, bobbing along with its owner
-            const fe = fly(c), bsc = lerp(3, 2, fe), hop = c.who ? (j ? -2 - j : 0) : j;
-            const bx = lerp(c.ax - c.img.width * 1.5, c.tx, fe), byy = lerp(riseY(c), c.ty + hop, fe) - Math.sin(fe * Math.PI) * 22;
+            const who = c.who ^ S.sw, [hx, hy] = onHead(c, who, hops[who]);
+            let bx, byy, bsc = 2;
+            if (S.swT < SWAP_D && c.on) {
+              // tapped: the two beanies hop over to the other head
+              const q = S.swT / SWAP_D, qe = q < 0.5 ? 2 * q * q : 1 - (2 - 2 * q) * (2 - 2 * q) / 2, [px, py] = onHead(c, who ^ 1, hops[who ^ 1]);
+              bx = lerp(px, hx, qe); byy = lerp(py, hy, qe) - Math.sin(q * Math.PI) * (c.who ? 34 : 20);
+            } else {
+              // arcs over from where it hovered and settles on the head, bobbing along with its owner
+              const fe = fly(c); bsc = lerp(3, 2, fe);
+              bx = lerp(c.ax - c.img.width * 1.5, hx, fe); byy = lerp(riseY(c), hy, fe) - Math.sin(fe * Math.PI) * 22;
+            }
             blit(c.img, Math.round(bx), Math.round(byy), bsc);
           }
           if (sl >= 1) text('*', 72, 166 + Math.round(Math.sin(T * 4)), '#ff4080', 2, 'c');
         }
+        if (CAPS.every(c => c.on) && S.swaps < 2 && Math.sin(T * 4) > -0.6) text('TAP A HEAD TO SWAP BEANIES', 72, 44, '#ffe08a', 1, 'c', '#2a1040');
         if (S.pt > 2.6) {
           panel(2, 200, 140, 54);
           text(CONFIG.giftLine1, 72, 204, '#ffffff', 1, 'c');
@@ -2004,6 +2082,8 @@ function finale() {
         if (x >= 40 && x <= 104 && y >= 186 && y <= 216) tryOpen();
       } else if (S.phase === 'open' && S.pt > 2.6) {
         if (y > 242) { if (S.confirm > 0) { save = { stage: 0, digits: '' }; persist(); go(titleScene()); } else S.confirm = 2.5; return; }
+        // tap either head to swap the beanies, so Jesse can try on both
+        if (CAPS.every(c => c.on) && S.swT >= SWAP_D && y > 120 && y < 200 && (x < 56 || x > 88)) { S.sw ^= 1; S.swT = 0; S.swaps++; SFX.whoosh(); buzz(30); return; }
         burst(30, x, y); SFX.blip();
       }
     },
