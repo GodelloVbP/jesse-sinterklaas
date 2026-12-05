@@ -26,7 +26,6 @@ const CONFIG = {
   code: '207',                           // de 3 cijfers van het echte slot (1 per level 1-3)
   giftLine1: 'THE REAL GIFT IS IN',      // final screen, max ~32 characters per line
   giftLine2: 'THE BOX WITH THE LOCK!',
-  beanie: ['#2f6650', '#1f4637', '#43866a'], // kleur pixel-muts: hoofd, donker, licht
 };
 // Muziek: music1.mp3 t/m music4.mp3 naast dit bestand (level 1-4). Ontbreekt er een, dan blijft het stil.
 
@@ -167,9 +166,16 @@ const RUNNER_ROWS = [
   '..kTTTTTTk.', '..knnnnnnk.', '..knnnnnnk.',
 ];
 const SKULL_ROWS = ['..kkkkk..', '.kwwwwwk.', 'kwwwwwwwk', 'kwkkwkkwk', 'kwkkwkkwk', 'kwwwkwwwk', '.kwwwwwk.', '..kwkwk..', '...kkk...'];
-const BEANIE_ROWS = [
-  '.....kkkk.....', '...kkMMMMkk...', '..kMMmMMmMMk..', '.kMMmMMmMMmMk.', '.kMmMMmMMmMMk.', 'kMMmMMmMMmMMMk',
-  'kFFFFFFFFFFFFk', 'kfFfFfFfFfFfFk', 'kFfFfFfFfFfFfk', '.kkkkkkkkkkkk.',
+// The two real beanies in the box: a black alpaca one with llamas and BOLIVIA lettering, and a navy pom-pom one with a leather patch.
+const BOLIVIA_ROWS = [
+  '.....kkkkkkkk.....', '...kkBBBBBBBBkk...', '..kBBBBBBBBBBBBk..', '.kBBwwBBBBBwwBBBk.', '.kBBBwBBBBBBwBBBk.',
+  'kBBBBwwwwBBBwwwwBk', 'kBBBBwwwwBBBwwwwBk', 'kBBBBwBBwBBBwBBwBk', 'kWWWWWWWWWWWWWWWWk', 'kWBWBWBWBWBWBWBWBk',
+  'kBBBBBBBBBBBBBBBBk', 'kBwwBwBwBwwBwBwwBk', 'kBwBBwBwBwBBwBwBBk', '.kkkkkkkkkkkkkkkk.',
+];
+const POMPOM_ROWS = [
+  '......kkkk......', '....kkPwPPkk....', '...kPPwPPwPPk...', '...kPwPPwPPPk...', '....kkPPwPkk....',
+  '...kNnNnNnNnk...', '..kNnNnNnNnNnk..', '.kNnNnNnNnNnNnk.', '.kNnNnNnNnNnNnk.', 'kNnNnNnNnNnNnNnk',
+  'kWNWNNWNWNNWNWNk', 'kNWNWNLLLLNWNWNk', 'kWNNWNLDDLWNNWNk', 'kNWNWNLLLLNWNWWk', 'kWNWNWNNWNWNWNNk', '.kkkkkkkkkkkkkk.',
 ];
 const HEART_ROWS = ['.rr.rr.', 'rrrrrrr', 'rrrrrrr', '.rrrrr.', '..rrr..', '...r...'];
 const CROWN_ROWS = ['.y...y...y.', '.yy.yyy.yy.', '.yyyyyyyyy.', '.yryybyygy.', '.yyyyyyyyy.', '.YYYYYYYYY.'];
@@ -310,7 +316,8 @@ const SPR = {
   runner: spr(RUNNER_ROWS, { ...PB, t:'#3a3d46', T:'#272930', n:'#15151b' }),
   skull: spr(SKULL_ROWS, { k:'#2a2420', w:'#e8e0cc' }),
   crown: outline(spr(CROWN_ROWS, { y:'#f0c040', Y:'#b08a20', r:'#e02040', b:'#3060e0', g:'#20a060' }), '#3a2a08'),
-  beanie: spr(BEANIE_ROWS, { k:'#101014', M:CONFIG.beanie[0], m:CONFIG.beanie[1], F:CONFIG.beanie[2], f:CONFIG.beanie[0] }),
+  bolivia: spr(BOLIVIA_ROWS, { k:'#5a5468', B:'#18161c', w:'#ece8e0', W:'#d8d4cc' }),
+  pompom: spr(POMPOM_ROWS, { k:'#0c1024', P:'#2a3868', w:'#c8ccd8', N:'#24305e', n:'#1a2348', W:'#a8b0c8', L:'#9a6440', D:'#4a2c1a' }),
   heart: spr(HEART_ROWS, { r:'#e02a3a' }),
   heartOff: spr(HEART_ROWS, { r:'#3a2a30' }),
 };
@@ -475,7 +482,7 @@ function ambience(kind) {
   src.forEach(o => o.start(t));
   return () => { const t2 = AC.currentTime; out.gain.cancelScheduledValues(t2); out.gain.setValueAtTime(out.gain.value, t2); out.gain.linearRampToValueAtTime(0, t2 + 0.6); src.forEach(o => o.stop(t2 + 0.7)); };
 }
-// Upbeat chiptune loop for the treasure chest: I-V-vi-IV in C, 140 bpm, scheduled ahead on the audio clock.
+// Upbeat chiptune loop for the lockbox finale: I-V-vi-IV in C, 140 bpm, scheduled ahead on the audio clock.
 function celebrationMusic() {
   if (!AC) return () => {};
   const out = AC.createGain(), t0 = AC.currentTime + 0.05; out.connect(AC.destination);
@@ -1514,15 +1521,33 @@ function theatreBG() {
   R(0, 20, 216, 1, '#c8a040', g);
   THEATRE = c; return c;
 }
+// Five possible hiding spots per item. Every run picks one per item, never two items on
+// (or right next to) the same spot, so the theatre plays differently each time.
+const SPOTS = {
+  MASK: [[92, 248], [52, 270], [126, 138], [30, 326], [181, 236]],
+  SKULL: [[180, 202], [126, 138], [141, 206], [110, 268], [150, 309]],
+  CROWN: [[114, 228], [141, 206], [181, 236], [84, 160], [176, 343]],
+  TICKET: [[60, 343], [150, 309], [30, 326], [132, 360], [52, 270]],
+};
+function placeItems() {
+  for (let tries = 0; tries < 200; tries++) {
+    const out = [];
+    for (const id of Object.keys(SPOTS)) {
+      const free = SPOTS[id].filter(([x, y]) => out.every(o => Math.hypot(o.x - x, o.y - y) >= 40));
+      if (!free.length) break;
+      const [x, y] = pick(free); out.push({ id, x, y });
+    }
+    if (out.length === 4) return out;
+  }
+  return [{ id: 'MASK', x: 52, y: 270 }, { id: 'SKULL', x: 180, y: 202 }, { id: 'CROWN', x: 114, y: 228 }, { id: 'TICKET', x: 60, y: 343 }];
+}
 function stage3() {
   const R0 = 36, bg = theatreBG();
   const DK = mk(216, 384), DG = DK.getContext('2d');
-  const items = [
-    { id: 'MASK', x: 92, y: 248 }, { id: 'SKULL', x: 176, y: 204 }, { id: 'CROWN', x: 114, y: 228 }, { id: 'TICKET', x: 60, y: 343 },
-  ].map((o, i) => ({ ...o, found: 0, sp: i * 0.7 }));
+  const items = placeItems().map(o => ({ ...o, found: 0 }));
   const slot = i => [8 + i * 27, 37];
   const BURN = 1.2; // seconds of light that make the figure vanish
-  const S = { sx: 108, sy: 160, tx: 108, ty: 160, scare: 0, phase: 'play', pt: 0, lit: false, creakT: 2, hbT: 1, pops: [], fly: [], ash: [], touch: null,
+  const S = { sx: 108, sy: 160, tx: 108, ty: 160, phase: 'play', pt: 0, lit: false, creakT: 2, hbT: 1, pops: [], fly: [], ash: [], touch: null,
     m: { bx: 40, a: 0, st: 'in', burn: 0, goneT: 0, fast: false, ph: 0, enter: 1 }, lastX: 108, banished: 0 };
   // The figure walks from the back of the stage (a = 0) towards the audience (a = 1), drifting to the centre.
   const fig = () => { const m = S.m, d = m.a; return { x: lerp(m.bx, 108, d * 0.6) + Math.sin(T * 0.8 + m.ph) * 12 * (1 - d * 0.6), fy: 205 + d * 175, s: 1.3 + d * 3.4 }; };
@@ -1539,6 +1564,95 @@ function stage3() {
     for (let i = 0; i < 30; i++) S.ash.push({ x: f.x + rnd(-6, 6) * f.s, y: f.fy - rnd(0, 34) * f.s, vx: rnd(-18, 18), vy: rnd(-45, -8), t: rnd(0.5, 1.2) });
     S.pops.push({ txt: 'BEGONE!', x: f.x, y: Math.max(76, f.fy - 38 * f.s), t: 1 });
     SFX.banish(); buzz(60);
+  }
+  function drawFigure(x, fy, s, col) {
+    poly([[x - 4 * s, fy - 25 * s], [x + 4 * s, fy - 25 * s], [x + 6 * s, fy], [x - 6 * s, fy]], col);
+    ellipse(x, fy - 29 * s, 3.5 * s, 4.5 * s, col);
+    const w = Math.max(1, Math.round(s));
+    thick(ctx, x - 4 * s, fy - 24 * s, x - 8 * s, fy - 6 * s, col, w); thick(ctx, x + 4 * s, fy - 24 * s, x + 8 * s, fy - 6 * s, col, w);
+    for (let k = -1; k <= 1; k += 2) for (let j = 0; j < 3; j++) line(x + k * 8 * s, fy - 6 * s, x + k * (8 + j) * s, fy - 3 * s, col);
+  }
+  // Black overlay with a hole for the flashlight (r = 0: no light) and the ghost light by the ladder.
+  function darkness(sx, sy, r, dark, flat = 1, beam = true) {
+    DG.globalCompositeOperation = 'source-over'; DG.clearRect(0, 0, 216, 384);
+    DG.fillStyle = 'rgba(0,0,0,' + dark + ')'; DG.fillRect(0, 0, 216, 384);
+    DG.globalCompositeOperation = 'destination-out';
+    if (beam && r > 0) { DG.globalAlpha = 0.2; poly([[100, 30], [116, 30], [sx + r * 0.8, sy], [sx - r * 0.8, sy]], '#000', DG); }
+    DG.globalAlpha = 0.45; ellipse(sx, sy, r, r * flat, '#000', DG);
+    DG.globalAlpha = 0.6; ellipse(sx, sy, r - 7, (r - 7) * flat, '#000', DG);
+    DG.globalAlpha = 1; ellipse(sx, sy, r - 14, (r - 14) * flat, '#000', DG);
+    DG.globalAlpha = 0.3; ellipse(66, 236, 18, 16, '#000', DG);
+    DG.globalAlpha = 1; DG.globalCompositeOperation = 'source-over';
+    ctx.drawImage(DK, 0, 0);
+  }
+  function scareFace(t) {
+    const j = () => Math.round(rnd(-4, 4)), z = t < 0.12 ? lerp(0.4, 1.15, t / 0.12) : 1.15 - (t - 0.12) * 0.08;
+    R(0, 0, 216, 384, '#000');
+    ctx.save(); ctx.translate(108, 190); ctx.scale(z, z); ctx.translate(-108, -190);
+    ellipse(108 + j(), 180 + j(), 80, 114, '#d8d4c8');
+    ellipse(72, 156, 28, 34, '#8a8478'); ellipse(144, 156, 28, 34, '#8a8478');
+    ellipse(60, 225, 15, 27, '#aaa498'); ellipse(156, 225, 15, 27, '#aaa498');
+    ellipse(72 + j(), 153, 19, 25, '#000'); ellipse(144 + j(), 153, 19, 25, '#000');
+    R(70, 151, 3, 3, '#ff2020'); R(142, 151, 3, 3, '#ff2020');
+    ellipse(108 + j(), 252, 27, 51 * (0.6 + Math.random() * 0.4), '#000');
+    line(60, 90, 84, 120, '#8a8478'); line(150, 84, 135, 117, '#8a8478'); line(90, 285, 78, 300, '#8a8478');
+    ctx.restore();
+    if (Math.random() < 0.5) { ctx.globalAlpha = 0.35; R(0, 0, 216, 384, '#a00010'); ctx.globalAlpha = 1; }
+  }
+  function curtains(w) { // the theatre curtains close from both sides, folds moving with each half
+    R(0, 0, w, 384, '#7a1020'); R(216 - w, 0, w, 384, '#7a1020');
+    for (let x = w - 6; x > -6; x -= 6) { R(x + 1, 0, 1, 384, '#5a0a18'); R(x + 4, 0, 1, 384, '#9a2030'); }
+    for (let x = 216 - w; x < 216; x += 6) { R(x + 1, 0, 1, 384, '#5a0a18'); R(x + 4, 0, 1, 384, '#9a2030'); }
+    if (w > 2) { R(w - 2, 0, 2, 384, '#4a0612'); R(216 - w, 0, 2, 384, '#4a0612'); }
+    R(0, 0, 216, 22, '#8a1424'); for (let x = 0; x < 216; x += 18) ellipse(x + 9, 22, 9, 6, '#8a1424');
+    for (let x = 0; x < 216; x += 18) { R(x + 8, 22, 2, 8, '#c8a040'); ellipse(x + 9, 31, 2, 2, '#c8a040'); }
+    R(0, 20, 216, 1, '#c8a040');
+  }
+  // Caught: the jump scare, Jesse drops to the floor, the dropped flashlight flickers out,
+  // the thing's eyes burn over him, then the curtains close on the scene.
+  function caught(f) {
+    S.phase = 'caught'; S.pt = 0; S.touch = null; S.cx = lerp(f.x, 108, 0.5);
+    stopMusic(); shake = 10; SFX.scare(); buzz([150, 60, 250, 80, 400]);
+    S.ev = [
+      [1.1, () => { noise(0.35, 0.7, 260); tone(70, 0.35, 'sine', 0.45, 38); buzz(120); }],
+      [1.45, () => { for (let i = 0; i < 3; i++) noise(0.06, 0.35, 4200, 'highpass', i * 0.09); tone(1700, 0.05, 'square', 0.04, null, 0.05); }],
+      [1.8, () => SFX.heart(0.9)], [2.6, () => SFX.heart(0.65)], [3.7, () => SFX.heart(0.4)],
+      [4.2, () => { SFX.whoosh(); noise(1.1, 0.16, 600, 'lowpass'); }],
+      [5.0, () => { noise(0.3, 0.5, 220); tone(55, 2.6, 'triangle', 0.32); tone(82.4, 2.6, 'triangle', 0.22); tone(110, 2.6, 'sine', 0.12); }],
+    ];
+  }
+  function drawCaught() {
+    const t = S.pt;
+    if (t < 1.1) { scareFace(t); return; }
+    const k = clamp((t - 1.1) / 0.55, 0, 1), e = k * k, bump = t > 1.65 && t < 1.9 ? Math.sin((t - 1.65) / 0.25 * Math.PI) * 4 : 0;
+    R(0, 0, 216, 384, '#000');
+    ctx.save();
+    ctx.translate(108, 300); ctx.rotate(e * 0.42); ctx.translate(-108, -300 - e * 46 - bump);
+    ctx.drawImage(bg, 0, 0);
+    for (const o of items) if (!o.found) blit(ICONW[o.id], o.x - 24, o.y - 16, 2);
+    const fx = S.cx + Math.sin(T * 1.1) * 3, fs = 5, ffy = 400;
+    drawFigure(fx, ffy, fs, '#050306');
+    const dying = clamp((t - 2.9) / 0.8, 0, 1), on = t < 2.9 ? Math.random() > 0.12 : t < 3.7 && Math.random() > 0.55;
+    darkness(138, 322, on ? R0 * lerp(1, 0.5, dying) : 0, 0.97, 0.45, false);
+    if (t > 2.6 && t < 4.6 && !(t > 4.0 && Math.random() < 0.5)) {
+      for (const dx of [-1.6, 1.6]) { const ex = fx + dx * fs, ey = ffy - 30 * fs; ctx.globalAlpha = 0.3; ellipse(ex, ey, 7, 6, '#ff2020'); ctx.globalAlpha = 1; R(ex - 2, ey - 2, 4, 4, '#ff3030'); R(ex - 1, ey - 1, 2, 2, '#ffd0d0'); }
+    }
+    ctx.restore();
+    const vr = clamp((t - 1.1) / 2.2, 0, 1);
+    if (vr > 0) {
+      const gr = ctx.createRadialGradient(108, 192, 60, 108, 192, 230);
+      gr.addColorStop(0, 'rgba(120,0,10,0)'); gr.addColorStop(1, 'rgba(120,0,10,' + (0.6 * vr * (0.75 + 0.25 * Math.sin(T * 5))) + ')');
+      ctx.fillStyle = gr; ctx.fillRect(0, 0, 216, 384);
+    }
+    const ck = clamp((t - 4.2) / 0.8, 0, 1);
+    if (ck > 0) curtains((1 - (1 - ck) ** 3) * 108);
+    if (t > 5.2) {
+      ctx.globalAlpha = clamp((t - 5.2) / 0.6, 0, 1);
+      text('CAUGHT!', 108, 140, '#ffd0d0', 4, 'c', '#2a0008');
+      text('THE SHOW MUST GO ON', 108, 180, '#f0c040', 2, 'c', '#2a0008');
+      ctx.globalAlpha = 1;
+    }
+    if (t > 6) tapPrompt(300, 'TAP TO TRY AGAIN', 2);
   }
   function tapAt(x, y) {
     const it = items.filter(o => !o.found).map(o => ({ o, d: Math.hypot(o.x - x, o.y - y) })).sort((a, b) => a.d - b.d)[0];
@@ -1564,7 +1678,7 @@ function stage3() {
       S.ash = S.ash.filter(a => a.t > 0);
       for (const f of S.fly) f.t += dt * 1.6;
       S.fly = S.fly.filter(f => f.t < 1);
-      if (S.scare > 0) { S.scare -= dt; return; }
+      if (S.phase === 'caught') { while (S.ev.length && S.pt >= S.ev[0][0]) S.ev.shift()[1](); return; }
       if (S.phase === 'play') {
         const m = S.m, found = items.filter(p => p.found).length;
         let lit = false;
@@ -1576,9 +1690,10 @@ function stage3() {
           if (lit) { m.burn += dt / BURN; m.a = Math.max(0, m.a - 0.05 * dt); if (m.burn >= 1) banish(f); }
           else {
             m.burn = Math.max(0, m.burn - dt * 0.5);
-            if (S.pt > 3) { m.a += ((m.fast ? 0.3 : 0.12) + found * 0.03) * dt; S.creakT -= dt; if (S.creakT <= 0) { S.creakT = rnd(1.2, 2.8); SFX.creak(); } }
+            // base pace, plus 3 s of grace on every approach before it reaches Jesse
+            if (S.pt > 3) { m.a += dt / (1 / ((m.fast ? 0.3 : 0.12) + found * 0.03) + 3); S.creakT -= dt; if (S.creakT <= 0) { S.creakT = rnd(1.2, 2.8); SFX.creak(); } }
           }
-          if (m.a >= 1) { S.scare = 1; shake = 10; SFX.scare(); buzz([150, 60, 250]); S.lastX = f.x; m.st = 'gone'; m.goneT = 1.2; }
+          if (m.a >= 1) { caught(f); return; }
         } else { m.goneT -= dt; if (m.goneT <= 0) respawn(); }
         S.lit = lit;
         const near = m.st === 'in' ? m.a : 0;
@@ -1587,33 +1702,18 @@ function stage3() {
       } else if (S.phase === 'lights') { if (S.pt > 1.8) go(ticketScene()); }
     },
     draw() {
+      if (S.phase === 'caught') { drawCaught(); return; }
       ctx.drawImage(bg, 0, 0);
       for (const o of items) if (!o.found) { ctx.globalAlpha = 0.4; ellipse(o.x, o.y + 12, 16, 3, '#000'); ctx.globalAlpha = 1; blit(ICONW[o.id], o.x - 24, o.y - 16, 2); }
       const m = S.m, f = fig(), fade = (S.phase === 'play' ? 1 : Math.max(0, 1 - S.pt * 2)) * m.enter;
       if (fade > 0 && m.st === 'in' && !(m.burn > 0.75 && Math.random() < 0.3)) {
         const b = m.burn, sh = S.lit ? Math.sin(T * 40) * (0.6 + b * 2.2) * f.s : 0, x = f.x + sh, s = f.s, fy = f.fy;
         ctx.globalAlpha = fade;
-        const col = !S.lit ? '#050306' : b < 0.4 ? '#1c1418' : b < 0.75 ? '#3a2c34' : '#6a5866';
-        poly([[x - 4 * s, fy - 25 * s], [x + 4 * s, fy - 25 * s], [x + 6 * s, fy], [x - 6 * s, fy]], col);
-        ellipse(x, fy - 29 * s, 3.5 * s, 4.5 * s, col);
-        const w = Math.max(1, Math.round(s));
-        thick(ctx, x - 4 * s, fy - 24 * s, x - 8 * s, fy - 6 * s, col, w); thick(ctx, x + 4 * s, fy - 24 * s, x + 8 * s, fy - 6 * s, col, w);
-        for (let k = -1; k <= 1; k += 2) for (let j = 0; j < 3; j++) line(x + k * 8 * s, fy - 6 * s, x + k * (8 + j) * s, fy - 3 * s, col);
+        drawFigure(x, fy, s, !S.lit ? '#050306' : b < 0.4 ? '#1c1418' : b < 0.75 ? '#3a2c34' : '#6a5866');
         ctx.globalAlpha = 1;
       }
       const dark = S.phase === 'play' ? 0.94 : Math.max(0, 0.94 * (1 - S.pt / 1.2));
-      if (dark > 0) {
-        DG.globalCompositeOperation = 'source-over'; DG.clearRect(0, 0, 216, 384);
-        DG.fillStyle = 'rgba(0,0,0,' + dark + ')'; DG.fillRect(0, 0, 216, 384);
-        DG.globalCompositeOperation = 'destination-out';
-        DG.globalAlpha = 0.2; poly([[100, 30], [116, 30], [S.sx + R0 * 0.8, S.sy], [S.sx - R0 * 0.8, S.sy]], '#000', DG);
-        DG.globalAlpha = 0.45; ellipse(S.sx, S.sy, R0, R0, '#000', DG);
-        DG.globalAlpha = 0.6; ellipse(S.sx, S.sy, R0 - 7, R0 - 7, '#000', DG);
-        DG.globalAlpha = 1; ellipse(S.sx, S.sy, R0 - 14, R0 - 14, '#000', DG);
-        DG.globalAlpha = 0.3; ellipse(66, 236, 18, 16, '#000', DG);
-        DG.globalAlpha = 1; DG.globalCompositeOperation = 'source-over';
-        ctx.drawImage(DK, 0, 0);
-      }
+      if (dark > 0) darkness(S.sx, S.sy, R0, dark);
       ctx.globalAlpha = 0.5 + Math.sin(T * 7) * 0.05; ellipse(66, 232, 5, 5, '#ffe6a0'); ctx.globalAlpha = 1; R(65, 231, 2, 3, '#fff8e0');
       for (const a of S.ash) { ctx.globalAlpha = Math.min(1, a.t * 1.5); R(a.x, a.y, 2, 2, '#8a7a86'); ctx.globalAlpha = 1; }
       if (S.phase === 'play') {
@@ -1631,20 +1731,11 @@ function stage3() {
       });
       for (const fl of S.fly) { const [x, y] = slot(fl.i), e = 1 - (1 - fl.t) * (1 - fl.t), sc = lerp(2, 1, e); blit(ICON[fl.id], lerp(fl.x0 - 22, x, e), lerp(fl.y0 - 14, y, e) - Math.sin(fl.t * Math.PI) * 30, sc); }
       for (const p of S.pops) text(p.txt, p.x, p.y, '#ffe08a', 1, 'c', '#000');
-      if (S.scare > 0) {
-        const j = () => Math.round(rnd(-4, 4));
-        R(0, 0, 216, 384, '#000');
-        ellipse(108 + j(), 180 + j(), 80, 114, '#d8d4c8');
-        ellipse(72, 156, 28, 34, '#8a8478'); ellipse(144, 156, 28, 34, '#8a8478');
-        ellipse(60, 225, 15, 27, '#aaa498'); ellipse(156, 225, 15, 27, '#aaa498');
-        ellipse(72 + j(), 153, 19, 25, '#000'); ellipse(144 + j(), 153, 19, 25, '#000');
-        R(70, 151, 3, 3, '#ff2020'); R(142, 151, 3, 3, '#ff2020');
-        ellipse(108 + j(), 252, 27, 51 * (0.6 + Math.random() * 0.4), '#000');
-        line(60, 90, 84, 120, '#8a8478'); line(150, 84, 135, 117, '#8a8478'); line(90, 285, 78, 300, '#8a8478');
-        if (Math.random() < 0.5) { ctx.globalAlpha = 0.35; R(0, 0, 216, 384, '#a00010'); ctx.globalAlpha = 1; }
-      }
     },
-    down(x, y) { if (S.scare > 0 || S.phase !== 'play') return; S.touch = { x, y, t: S.pt, moved: false }; },
+    down(x, y) {
+      if (S.phase === 'caught') { if (S.pt > 6) { SFX.blip(); go(introScene(3)); } return; }
+      if (S.phase !== 'play') return; S.touch = { x, y, t: S.pt, moved: false };
+    },
     move(x, y, id, pressed) {
       const tc = S.touch; if (!pressed || !tc || S.phase !== 'play') return;
       if (!tc.moved && Math.hypot(x - tc.x, y - tc.y) > 7) tc.moved = true;
@@ -1772,7 +1863,7 @@ function stage4() {
       }
       text('PLATES ' + S.count + '/' + NEED, 72, 22, '#1f5fa8', 1, 'c');
       if (S.pt < 3.5 && S.phase === 'play') { text('SMASH THE PLATES!', 72, 100, '#1f5fa8', 1, 'c', '#ffffff'); text('TAP THEM IN THE AIR', 72, 110, '#1f5fa8', 1, 'c', '#ffffff'); }
-      if (S.phase === 'done') { text('OPA!', 72, 92, '#1f5fa8', 4, 'c', '#ffffff'); if (S.pt > 1.2) tapPrompt(126, 'TAP FOR THE CHEST'); }
+      if (S.phase === 'done') { text('OPA!', 72, 92, '#1f5fa8', 4, 'c', '#ffffff'); if (S.pt > 1.2) tapPrompt(126, 'TAP FOR THE LOCKBOX'); }
     },
     down(x, y) {
       if (S.phase === 'done') { if (S.pt > 1.2) { SFX.blip(); complete(4); } return; }
@@ -1792,7 +1883,41 @@ function finale() {
   const code = CONFIG.code;
   const S = { d: [0, 0, 0], phase: 'lock', pt: 0, wob: 0, conf: [], confirm: 0 };
   const dialX = i => 49 + i * 16;
-  const CAP_T = 3.0, CAP_D = 1.2; // beanie leaves the chest at CAP_T and lands on Jesse's head CAP_D later
+  const CAP_D = 1.2; // seconds a beanie spends flying from the box to a head
+  // Each beanie rises out of the box beside the other, then flies to its owner: Bolivia to Jesse, pom-pom to Nikos.
+  // tx/ty: top-left on the head at scale 2 (Jesse's head centre x 24, Nikos's x 120; both stand at y 142).
+  const CAPS = [
+    { img: SPR.bolivia, ax: 44, t: 3.0, tx: 24 - 18, ty: 129, who: 0 },
+    { img: SPR.pompom, ax: 100, t: 3.6, tx: 120 - 16, ty: 127, who: 1 },
+  ];
+  const W = 84; // lockbox width
+  // Rounded rectangle with a 2 px corner, like the pressed-steel cash box.
+  const rr = (x, y, w, h, c) => { R(x + 2, y, w - 4, 1, c); R(x + 1, y + 1, w - 2, 1, c); R(x, y + 2, w, h - 4, c); R(x + 1, y + h - 2, w - 2, 1, c); R(x + 2, y + h - 1, w - 4, 1, c); };
+  function drawBox(cx, open) {
+    ctx.globalAlpha = 0.5; ellipse(72, 155, 48, 4, '#06040c'); ctx.globalAlpha = 1;
+    if (!open) {
+      rr(cx - 1, 89, W + 2, 67, '#3a0804');
+      rr(cx, 90, W, 65, '#c42214');
+      R(cx + 2, 90, W - 4, 1, '#e8301c'); R(cx + 1, 91, W - 2, 1, '#e8301c'); R(cx, 92, W, 20, '#e8301c'); // lid top
+      R(cx, 111, W, 2, '#f2583a'); R(cx, 113, W, 9, '#d42816');                                                // rounded front edge, lid lip
+      R(cx + 3, 92, 12, 1, '#ff9a7a'); R(cx + 2, 93, 1, 7, '#ff9a7a'); R(cx + W - 6, 112, 4, 1, '#ffb090');      // gloss
+      rr(cx + 16, 94, W - 32, 15, '#d02a18'); R(cx + 18, 94, W - 36, 1, '#a01c10'); R(cx + 17, 108, W - 34, 1, '#f05a3a'); // handle recess
+      R(cx + 21, 104, W - 42, 3, '#b8bcc4'); R(cx + 21, 104, W - 42, 1, '#e8ecf0'); R(cx + 21, 106, W - 42, 1, '#7a7e88'); // U-shaped handle
+      R(cx + 21, 97, 3, 8, '#b8bcc4'); R(cx + W - 24, 97, 3, 8, '#b8bcc4'); R(cx + 21, 97, 1, 8, '#e8ecf0'); R(cx + W - 22, 97, 1, 8, '#7a7e88');
+      R(cx + 21, 96, 6, 2, '#d8dce0'); R(cx + W - 27, 96, 6, 2, '#d8dce0');
+      R(cx, 122, W, 1, '#6a0e06'); R(cx, 123, W, 1, '#e03a24');                                                  // lid seam
+    } else {
+      const lh = Math.round(36 * Math.min(1, S.pt / 0.3));                                                       // lid swings up on its back hinge
+      if (lh > 2) { rr(cx - 1, 97 - lh, W + 2, lh + 3, '#3a0804'); rr(cx, 98 - lh, W, lh + 1, '#b01e10'); if (lh > 8) R(cx + 4, 101 - lh, W - 8, lh - 6, '#8a160a'); }
+      R(cx - 1, 97, W + 2, 58, '#3a0804');
+      R(cx, 98, W, 25, '#4a0a04'); R(cx + 2, 98, W - 4, 9, '#6a1208');                                         // inside
+      R(cx, 98, 2, 25, '#c42214'); R(cx + W - 2, 98, 2, 25, '#a01a0e'); R(cx, 98, W, 1, '#e8301c');
+      rr(cx, 123, W, 32, '#c42214'); R(cx, 123, W, 2, '#e8301c'); R(cx, 123, 4, 30, '#c42214');
+      ctx.globalAlpha = 0.5 + Math.sin(T * 5) * 0.15; R(cx + 3, 116, W - 6, 6, '#ffe9a0'); ctx.globalAlpha = 1;
+    }
+    R(cx + W - 4, 124, 3, 29, '#a01a0e'); R(cx + 2, 151, W - 4, 2, '#9a180c');                                   // body shading
+    for (const [x, y, w] of [[6, 130, 2], [8, 131, 1], [W - 9, 127, 2], [W - 8, 144, 1], [5, 146, 1], [W - 14, 150, 2]]) R(cx + x, y, w, 1, '#d0ccd0'); // paint chips
+  }
   function burst(n, x = 72, y = 100) { for (let i = 0; i < n; i++) S.conf.push({ x, y, vx: rnd(-80, 80), vy: rnd(-130, -30), c: pick(CONF), t: rnd(2, 4), p: rnd(0, 6) }); }
   function tryOpen() {
     if (S.d.join('') === code) { S.phase = 'open'; S.pt = 0; SFX.unlock(); buzz([40, 40, 120]); }
@@ -1805,7 +1930,7 @@ function finale() {
       if (S.phase === 'open') {
         if (S.pt > 0.6 && !S.fan) { S.fan = 1; burst(90); shake = 4; }
         if (S.pt > 1.6 && !S.mus) S.mus = celebrationMusic();
-        if (S.pt > CAP_T + CAP_D && !S.capped) { S.capped = 1; SFX.ding(); burst(28, 24, 140); }
+        for (const c of CAPS) if (S.pt > c.t + CAP_D && !c.on) { c.on = 1; SFX.ding(); buzz(40); burst(28, c.who ? 120 : 24, 140); }
         if (S.pt > 1 && Math.random() < dt * 8) S.conf.push({ x: rnd(0, 144), y: -4, vx: rnd(-10, 10), vy: rnd(10, 30), c: pick(CONF), t: 6, p: rnd(0, 6) });
       }
       for (const c of S.conf) { c.vy += 90 * dt; c.vx *= Math.exp(-1.5 * dt); c.vy = Math.min(c.vy, 45); c.x += c.vx * dt; c.y += c.vy * dt; c.t -= dt; c.p += dt * 8; }
@@ -1819,45 +1944,34 @@ function finale() {
         for (let i = 0; i < 12; i++) { const a = i / 12 * Math.PI * 2 + T * 0.3; poly([[72, 104], [72 + Math.cos(a) * 160, 104 + Math.sin(a) * 160], [72 + Math.cos(a + 0.18) * 160, 104 + Math.sin(a + 0.18) * 160]], '#ffe08a'); }
         ctx.globalAlpha = 1;
       }
-      const cx = 36 + ox;
-      if (open && S.pt > 0.25) {
-        R(cx, 76, 72, 36, '#6a3a1a'); R(cx + 3, 79, 66, 30, '#3a2010');
-        R(cx + 4, 80, 64, 28, '#7a1424'); for (let x = cx + 6; x < cx + 68; x += 4) R(x, 81, 1, 26, '#5a0e1a'); R(cx + 4, 80, 64, 2, '#9a2034');
-        R(cx, 76, 72, 2, '#c8a040'); R(cx + 34, 76, 4, 36, '#c8a040');
-      } else {
-        const lift = open ? Math.round(S.pt * 24) : 0;
-        R(cx, 96 - lift, 72, 16, '#7a4420'); R(cx, 96 - lift, 72, 2, '#9a5a2a'); R(cx, 110 - lift, 72, 2, '#5a3018');
-        R(cx + 10, 96 - lift, 4, 16, '#c8a040'); R(cx + 58, 96 - lift, 4, 16, '#c8a040');
-      }
-      R(cx, 112, 72, 40, '#6a3a1a'); R(cx, 112, 72, 2, '#8a4a22');
-      for (let y = 118; y < 152; y += 6) R(cx + 2, y, 68, 1, '#5a3016');
-      R(cx + 10, 112, 4, 40, '#c8a040'); R(cx + 58, 112, 4, 40, '#c8a040');
-      if (open) R(cx + 2, 110, 68, 3, '#ffe9a0');
+      const cx = 30 + ox;
+      drawBox(cx, open);
       if (!open) {
-        R(cx + 10, 116, 52, 32, '#c8a040'); R(cx + 11, 117, 50, 30, '#a8842c');
+        R(cx + 12, 125, W - 24, 27, '#5a5e68'); R(cx + 13, 126, W - 26, 25, '#a8acb4'); R(cx + 13, 126, W - 26, 1, '#d8dce0'); // dial plate
         for (let i = 0; i < 3; i++) {
           const x = dialX(i) + ox;
-          R(x, 121, 12, 18, '#16121c'); text(S.d[i], x + 6, 125, '#ffffff', 2, 'c');
-          R(x + 5, 118, 2, 1, '#fff4c0'); R(x + 4, 119, 4, 1, '#fff4c0'); R(x + 4, 141, 4, 1, '#fff4c0'); R(x + 5, 142, 2, 1, '#fff4c0');
+          R(x, 129, 12, 18, '#16121c'); text(S.d[i], x + 6, 133, '#ffffff', 2, 'c');
+          R(x + 5, 126, 2, 1, '#2a2630'); R(x + 4, 127, 4, 1, '#2a2630'); R(x + 4, 148, 4, 1, '#2a2630'); R(x + 5, 149, 2, 1, '#2a2630');
         }
       }
       if (S.phase === 'lock') {
-        text('TREASURE CHEST', 72, 10, '#f0c040', 2, 'c', '#5a2a00');
+        text('THE LOCKBOX', 72, 10, '#f0c040', 2, 'c', '#5a2a00');
         text('YOUR DIGITS:', 72, 34, '#c8c0e0', 1, 'c');
         drawCode(72, 44);
-        text('TAP ABOVE/BELOW THE', 72, 164, '#c8c0e0', 1, 'c');
-        text('DIALS. THEN: OPEN!', 72, 173, '#c8c0e0', 1, 'c');
+        text('TAP ABOVE/BELOW THE', 72, 162, '#c8c0e0', 1, 'c');
+        text('DIALS. THEN: OPEN!', 72, 171, '#c8c0e0', 1, 'c');
         panel(44, 190, 56, 22, '#2a6a3a', '#ffe08a'); text('OPEN', 72, 196, '#ffffff', 2, 'c', '#103a18');
         if (S.wob > 0) text('NOT QUITE...', 72, 222, '#ff7070', 1, 'c');
       }
       if (open) {
         const k = clamp((S.pt - 0.5) / 1.1, 0, 1), e = 1 - (1 - k) * (1 - k);
-        const fk = clamp((S.pt - CAP_T) / CAP_D, 0, 1), fe = fk < 0.5 ? 2 * fk * fk : 1 - (2 - 2 * fk) * (2 - 2 * fk) / 2;
-        if (S.pt > 0.5 && fk === 0) {
-          const by = lerp(108, 52, e), sc = lerp(1, 3, e);
-          ctx.globalAlpha = 0.3; ellipse(72, by + 15, 26 * e + 4, 18 * e + 3, '#fff6c0'); ctx.globalAlpha = 1;
-          blit(SPR.beanie, 72 - 7 * sc, by, sc);
-          if (k >= 1) for (let i = 0; i < 4; i++) { const a = T * 2 + i * Math.PI / 2; const x = 72 + Math.cos(a) * 30, y = 68 + Math.sin(a) * 18; R(x, y - 1, 1, 3, '#fff8d0'); R(x - 1, y, 3, 1, '#fff8d0'); }
+        const fly = c => { const f = clamp((S.pt - c.t) / CAP_D, 0, 1); return f < 0.5 ? 2 * f * f : 1 - (2 - 2 * f) * (2 - 2 * f) / 2; };
+        const riseY = c => lerp(108, 64 - c.img.height * 1.5, e);
+        if (S.pt > 0.5) for (const c of CAPS) if (S.pt < c.t) {
+          const sc = lerp(1, 3, e), w = c.img.width * sc, h = c.img.height * sc, y = riseY(c) + Math.sin(T * 2.4 + c.ax) * 2 * e;
+          ctx.globalAlpha = 0.3; ellipse(c.ax, y + h / 2, w / 2 + 6, h / 2 + 5, '#fff6c0'); ctx.globalAlpha = 1;
+          blit(c.img, c.ax - w / 2, y, sc);
+          if (k >= 1) for (let i = 0; i < 3; i++) { const a = T * 2 + i * 2.1 + c.ax; const x = c.ax + Math.cos(a) * 30, sy = y + h / 2 + Math.sin(a) * 26; R(x, sy - 1, 1, 3, '#fff8d0'); R(x - 1, sy, 3, 1, '#fff8d0'); }
         }
         if (S.pt > 1.6) { text('CONGRATULATIONS', 72, 8, '#ffe08a', 2, 'c', '#5a2a00'); text(CONFIG.name + '!', 72, 26, '#ffffff', 2, 'c', '#5a2a00'); }
         const sl = clamp((S.pt - 1.8) / 0.6, 0, 1), ease = 1 - (1 - sl) * (1 - sl);
@@ -1865,10 +1979,11 @@ function finale() {
           const j = -Math.round(Math.abs(Math.sin(T * 6)) * 2);
           blit(SPR.jesse, lerp(-56, -2, ease), 142 + j, 2);
           blit(SPR.nikos, lerp(148, 94, ease), 142 + (j ? -2 - j : 0), 2);
-          if (fk > 0) {
-            // beanie arcs over and settles on his head (head top ~ y 146, centre x 24 when he stands at x -2)
-            const bsc = lerp(3, 2, fe), bx = lerp(72 - 21, 24 - 14, fe), byy = lerp(52, 135 + j, fe) - Math.sin(fe * Math.PI) * 22;
-            blit(SPR.beanie, Math.round(bx), Math.round(byy), bsc);
+          for (const c of CAPS) if (S.pt >= c.t) {
+            // arcs over from where it hovered and settles on the head, bobbing along with its owner
+            const fe = fly(c), bsc = lerp(3, 2, fe), hop = c.who ? (j ? -2 - j : 0) : j;
+            const bx = lerp(c.ax - c.img.width * 1.5, c.tx, fe), byy = lerp(riseY(c), c.ty + hop, fe) - Math.sin(fe * Math.PI) * 22;
+            blit(c.img, Math.round(bx), Math.round(byy), bsc);
           }
           if (sl >= 1) text('*', 72, 166 + Math.round(Math.sin(T * 4)), '#ff4080', 2, 'c');
         }
@@ -1885,7 +2000,7 @@ function finale() {
     },
     down(x, y) {
       if (S.phase === 'lock') {
-        for (let i = 0; i < 3; i++) { const dx = dialX(i); if (x >= dx - 3 && x <= dx + 15 && y >= 100 && y <= 160) { S.d[i] = (S.d[i] + (y < 130 ? 1 : 9)) % 10; SFX.tick(); return; } }
+        for (let i = 0; i < 3; i++) { const dx = dialX(i); if (x >= dx - 3 && x <= dx + 15 && y >= 100 && y <= 160) { S.d[i] = (S.d[i] + (y < 138 ? 1 : 9)) % 10; SFX.tick(); return; } }
         if (x >= 40 && x <= 104 && y >= 186 && y <= 216) tryOpen();
       } else if (S.phase === 'open' && S.pt > 2.6) {
         if (y > 242) { if (S.confirm > 0) { save = { stage: 0, digits: '' }; persist(); go(titleScene()); } else S.confirm = 2.5; return; }
